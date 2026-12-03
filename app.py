@@ -88,6 +88,9 @@ with st.sidebar:
     if st.button("El", use_container_width=True):
         st.switch_page("pages/1_el.py")
 
+    if st.button("Länkar", use_container_width=True):
+        st.switch_page("pages/2_lankar.py")
+
     st.divider()
 
     if "app_password" in st.secrets:
