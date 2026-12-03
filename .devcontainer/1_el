@@ -1,0 +1,18 @@
+import streamlit as st
+
+st.set_page_config(page_title="El – Eva o Torbjörn", layout="wide")
+
+# Lösenordsskydd (hindrar direktåtkomst via URL utan inloggning)
+if "app_password" in st.secrets:
+    if not st.session_state.get("authenticated", False):
+        st.warning("Du måste logga in på startsidan först.")
+        st.stop()
+
+st.caption("Eva o Torbjörn")
+st.title("Tolleröd – Energi & Laddning")
+st.write("Välkomna till vår hemsida! Grunden är igång för Homey Pro, Homey Energy Dongle, Zaptec och Tibber.")
+
+col1, col2, col3 = st.columns(3)
+col1.metric("Husets effekt", "Väntar på data", "Homey Energy Dongle")
+col2.metric("Zaptec laddare", "Väntar på data", "Status & effekt")
+col3.metric("Aktuellt elpris", "Väntar på data", "Tibber")
