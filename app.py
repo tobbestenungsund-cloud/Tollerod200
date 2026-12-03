@@ -29,19 +29,13 @@ if "app_password" in st.secrets:
                     st.error("Fel lösenord.")
         st.stop()
 
-# Snygg rubrik högst upp i mitten
+# Rubrik högst upp i mitten
 st.markdown(
     """
-    <div style="text-align: center; padding-top: 0.5rem; padding-bottom: 0.8rem;">
-        <div style="font-size: 0.9rem; letter-spacing: 0.16em; text-transform: uppercase; color: #6c757d;">
-            Välkomna till vår hemsida
-        </div>
-        <h1 style="font-size: 3rem; font-weight: 700; margin: 0.2rem 0 0.4rem 0;">
+    <div style="text-align: center; padding-top: 0.5rem; padding-bottom: 1rem;">
+        <h1 style="font-size: 3rem; font-weight: 700; margin: 0;">
             Eva o Torbjörn
         </h1>
-        <div style="font-size: 1.05rem; color: #555;">
-            Tolleröd · Energi, laddning &amp; gemensamma sidor
-        </div>
     </div>
     """,
     unsafe_allow_html=True,
