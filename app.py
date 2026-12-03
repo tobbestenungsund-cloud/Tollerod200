@@ -14,7 +14,13 @@ if "app_password" in st.secrets:
 
     if not st.session_state.authenticated:
         st.markdown(
-            "<h2 style='text-align: center; margin-bottom: 0.2rem;'>Eva o Torbjörn</h2>",
+            """
+            <div style="text-align: center; padding-top: 1rem; padding-bottom: 0.5rem;">
+                <span style="font-family: Georgia, 'Times New Roman', serif; font-size: 2.3rem; font-weight: 600; color: #1f2937; letter-spacing: 0.04em;">
+                    Eva o Torbjörn
+                </span>
+            </div>
+            """,
             unsafe_allow_html=True,
         )
         col_l, col_m, col_r = st.columns([1, 1.4, 1])
@@ -29,23 +35,47 @@ if "app_password" in st.secrets:
                     st.error("Fel lösenord.")
         st.stop()
 
-# Rubrik högst upp i mitten
+# Snyggare stil på "Eva o Torbjörn" högst upp i mitten
 st.markdown(
     """
-    <div style="text-align: center; padding-top: 0.5rem; padding-bottom: 1rem;">
-        <h1 style="font-size: 3rem; font-weight: 700; margin: 0;">
+    <div style="text-align: center; padding-top: 0.6rem; padding-bottom: 1.2rem;">
+        <h1 style="
+            font-family: Georgia, 'Times New Roman', serif;
+            font-size: 3.3rem;
+            font-weight: 600;
+            letter-spacing: 0.05em;
+            color: #1f2937;
+            margin: 0;
+        ">
             Eva o Torbjörn
         </h1>
+        <div style="
+            width: 110px;
+            height: 2px;
+            background: linear-gradient(90deg, transparent, #9ca3af, transparent);
+            margin: 0.65rem auto 0 auto;
+        "></div>
     </div>
     """,
     unsafe_allow_html=True,
 )
 
-# Centrerad bild
+# Centrerad bild med mjuk ram
 bild_sokvag = "pages/dji_fly_20251231_132952_303_1767184219133_photo_optimized.jpg"
 _, mitt_kol, _ = st.columns([1, 2.2, 1])
 with mitt_kol:
     if os.path.exists(bild_sokvag):
+        st.markdown(
+            """
+            <style>
+            div[data-testid="stImage"] img {
+                border-radius: 14px;
+                box-shadow: 0 10px 28px rgba(0, 0, 0, 0.12);
+            }
+            </style>
+            """,
+            unsafe_allow_html=True,
+        )
         st.image(bild_sokvag, use_container_width=True)
     else:
         st.info("Startbilden hittades inte ännu.")
