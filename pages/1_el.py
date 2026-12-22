@@ -1,8 +1,8 @@
+import requests
 import streamlit as st
 
 st.set_page_config(page_title="El – Eva o Torbjörn", layout="wide")
 
-# Dölj den automatiska sidomenyn
 st.markdown(
     """
     <style>
@@ -12,11 +12,8 @@ st.markdown(
     unsafe_allow_html=True,
 )
 
-# Lösenordsskydd via st.secrets
 if "app_password" in st.secrets:
-    if "authenticated" not in st.session_state:
-        st.session_state.authenticated = False
-
+    st.session_state.setdefault("authenticated", False)
     if not st.session_state.authenticated:
         st.markdown("### Eva o Torbjörn")
         st.title("Logga in")
@@ -29,7 +26,6 @@ if "app_password" in st.secrets:
                 st.error("Fel lösenord.")
         st.stop()
 
-# Sidomeny
 with st.sidebar:
     st.markdown("## Eva o Torbjörn")
     if st.button("Startsida", use_container_width=True):
@@ -37,12 +33,62 @@ with st.sidebar:
     if st.button("Länkar", use_container_width=True):
         st.switch_page("pages/2_lankar.py")
 
-# Högst upp på sidan
+
+@st.cache_data(ttl=300)
+def hamta_tibber_pris(token: str):
+    query = """
+    {
+      viewer {
+        homes {
+          currentSubscription {
+            priceInfo {
+              current {
+                total
+                currency
+              }
+            }
+          }
+        }
+      }
+    }
+    """
+    resp = requests.post(
+        "https://api.tibber.com/v1-beta/gql",
+        json={"query": query},
+        headers={
+            "Authorization": f"Bearer {token}",
+            "Content-Type": "application/json",
+        },
+        timeout=10,
+    )
+    resp.raise_for_status()
+    homes = resp.json().get("data", {}).get("viewer", {}).get("homes", [])
+    for home in homes:
+        current = (
+            ((home.get("currentSubscription") or {}).get("priceInfo") or {}).get("current")
+        )
+        if current:
+            return current["total"], current["currency"]
+    return None, None
+
+
 st.caption("Eva o Torbjörn")
 st.title("Tolleröd – Energi & Laddning")
 st.write("Välkomna till vår hemsida! Grunden är igång för Homey Pro, Homey Energy Dongle, Zaptec och Tibber.")
 
+pris_text = "Väntar på data"
+pris_delta = "Tibber"
+
+if "tibber_token" in st.secrets:
+    try:
+        total, currency = hamta_tibber_pris(st.secrets["tibber_token"])
+        if total is not None:
+            pris_text = f"{total:.2f} {currency}/kWh"
+            pris_delta = "Uppdaterat via Tibber"
+    except Exception:
+        pris_delta = "Kunde inte hämta Tibber"
+
 col1, col2, col3 = st.columns(3)
 col1.metric("Husets effekt", "Väntar på data", "Homey Energy Dongle")
 col2.metric("Zaptec laddare", "Väntar på data", "Status & effekt")
-col3.metric("Aktuellt elpris", "Väntar på data", "Tibber")
+col3.metric("Aktuellt elpris", pris_text, pris_delta)
