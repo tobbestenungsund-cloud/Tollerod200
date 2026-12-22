@@ -2,34 +2,31 @@ import streamlit as st
 
 st.set_page_config(page_title="Länkar – Eva o Torbjörn", layout="wide")
 
-# Lösenordsskydd via st.secrets
-if "app_password" in st.secrets:
-    if "authenticated" not in st.session_state:
-        st.session_state.authenticated = False
+if "app_user" in st.secrets and "app_password" in st.secrets:
+    st.session_state.setdefault("authenticated", False)
 
     if not st.session_state.authenticated:
         st.markdown("### Eva o Torbjörn")
         st.title("Logga in")
+        user = st.text_input("Användarnamn")
         pwd = st.text_input("Lösenord", type="password")
         if st.button("Logga in"):
-            if pwd == st.secrets["app_password"]:
+            if user == st.secrets["app_user"] and pwd == st.secrets["app_password"]:
                 st.session_state.authenticated = True
                 st.rerun()
             else:
-                st.error("Fel lösenord.")
+                st.error("Fel användarnamn eller lösenord.")
         st.stop()
 
 st.caption("Eva o Torbjörn")
 st.title("Länkar")
 st.write("Snabbgenvägar till våra gemensamma sidor och anteckningar.")
-
 st.divider()
 
 col1, col2, col3 = st.columns(3)
 
 with col1:
     with st.container(border=True):
-        # OneNote-ikon + titel centrerat
         st.markdown(
             """
             <div style="text-align: center; padding: 0.6rem 0 0.4rem 0;">
@@ -47,8 +44,5 @@ with col1:
             """,
             unsafe_allow_html=True,
         )
-        st.link_button(
-            "Öppna OneNote",
-            "https://KLISTRA_IN_DIN_ONENOTE_LÄNK_HÄR",
-            use_container_width=True,
-        )
+        onenote_url = st.secrets.get("onenote_url", "https://onedrive.live.com/")
+        st.link_button("Öppna OneNote", onenote_url, use_container_width=True)
