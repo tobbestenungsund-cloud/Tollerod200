@@ -2,6 +2,16 @@ import streamlit as st
 
 st.set_page_config(page_title="El – Eva o Torbjörn", layout="wide")
 
+# Dölj den automatiska sidomenyn
+st.markdown(
+    """
+    <style>
+    [data-testid="stSidebarNav"] { display: none; }
+    </style>
+    """,
+    unsafe_allow_html=True,
+)
+
 # Lösenordsskydd via st.secrets
 if "app_password" in st.secrets:
     if "authenticated" not in st.session_state:
@@ -18,6 +28,14 @@ if "app_password" in st.secrets:
             else:
                 st.error("Fel lösenord.")
         st.stop()
+
+# Sidomeny
+with st.sidebar:
+    st.markdown("## Eva o Torbjörn")
+    if st.button("Startsida", use_container_width=True):
+        st.switch_page("app.py")
+    if st.button("Länkar", use_container_width=True):
+        st.switch_page("pages/2_lankar.py")
 
 # Högst upp på sidan
 st.caption("Eva o Torbjörn")
