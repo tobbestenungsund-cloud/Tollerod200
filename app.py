@@ -7,6 +7,16 @@ st.set_page_config(
     initial_sidebar_state="expanded",
 )
 
+# Dölj den automatiska sidomenyn (app, el, lankar)
+st.markdown(
+    """
+    <style>
+    [data-testid="stSidebarNav"] { display: none; }
+    </style>
+    """,
+    unsafe_allow_html=True,
+)
+
 # Lösenordsskydd via st.secrets
 if "app_password" in st.secrets:
     if "authenticated" not in st.session_state:
@@ -97,3 +107,4 @@ with st.sidebar:
         if st.button("Logga ut", use_container_width=True):
             st.session_state.authenticated = False
             st.rerun()
+
