@@ -73,7 +73,7 @@ def hamta_tibber_pris(token: str):
 
 
 @st.cache_data(ttl=55)
-def hamta_homey_effekt(homey_id: str, token: str):
+def hamta_homey_data(homey_id: str, token: str):
     resp = requests.get(
         f"https://{homey_id}.connect.athom.com/api/manager/devices/device",
         headers={"Authorization": f"Bearer {token}"},
@@ -82,12 +82,20 @@ def hamta_homey_effekt(homey_id: str, token: str):
     resp.raise_for_status()
     devices = resp.json()
     total_w = 0.0
+    kok_temp = None
+
     for dev in (devices.values() if isinstance(devices, dict) else devices):
         caps = dev.get("capabilitiesObj") or {}
         power = caps.get("measure_power") or {}
         if isinstance(power.get("value"), (int, float)):
             total_w += power["value"]
-    return total_w
+
+        if dev.get("name") == "Temperatur i köket - Temp 3":
+            temp = caps.get("measure_temperature") or {}
+            if isinstance(temp.get("value"), (int, float)):
+                kok_temp = temp["value"]
+
+    return total_w, kok_temp
 
 
 st.caption("Eva o Torbjörn")
@@ -99,14 +107,20 @@ st.write("Välkomna till vår hemsida! Grunden är igång för Homey Pro, Homey 
 def visa_energi():
     effekt_text = "Väntar på data"
     effekt_delta = "Homey Energy Dongle"
+    temp_text = "Väntar på data"
+    temp_delta = "Temp 3"
 
     if "homey_id" in st.secrets and "homey_token" in st.secrets:
         try:
-            total_w = hamta_homey_effekt(st.secrets["homey_id"], st.secrets["homey_token"])
+            total_w, kok_temp = hamta_homey_data(st.secrets["homey_id"], st.secrets["homey_token"])
             effekt_text = f"{total_w:.0f} W"
             effekt_delta = "Uppdaterat via Homey"
+            if kok_temp is not None:
+                temp_text = f"{kok_temp:.1f} °C"
+                temp_delta = "Uppdaterat via Homey"
         except Exception as exc:
             effekt_delta = f"Homey-fel: {type(exc).__name__}"
+            temp_delta = "Kunde inte hämta Homey"
 
     pris_text = "Väntar på data"
     pris_delta = "Tibber"
@@ -120,10 +134,11 @@ def visa_energi():
         except Exception:
             pris_delta = "Kunde inte hämta Tibber"
 
-    col1, col2, col3 = st.columns(3)
+    col1, col2, col3, col4 = st.columns(4)
     col1.metric("Husets effekt", effekt_text, effekt_delta)
     col2.metric("Zaptec laddare", "Väntar på data", "Status & effekt")
     col3.metric("Aktuellt elpris", pris_text, pris_delta)
+    col4.metric("Temp i köket", temp_text, temp_delta)
 
 
 visa_energi()
