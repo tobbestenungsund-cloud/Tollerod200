@@ -93,17 +93,14 @@ def rita_klocktermometer(temp: float | None, min_t: float = 0.0, max_t: float = 
 
     return f"""
     <div style="text-align:center;font-family:sans-serif;">
-      <svg viewBox="0 0 220 175" width="250">
-        <!-- Färgzoner: <17 blå, 17-24 grön, >24 röd -->
+      <svg viewBox="0 0 220 175" width="230">
         <path d="{_bag_path(cx, cy, r, start_deg, vinkel_bla)}"
               fill="none" stroke="#2b7de9" stroke-width="11" stroke-linecap="butt"/>
         <path d="{_bag_path(cx, cy, r, vinkel_bla, vinkel_gron)}"
               fill="none" stroke="#2ecc71" stroke-width="11" stroke-linecap="butt"/>
         <path d="{_bag_path(cx, cy, r, vinkel_gron, end_deg)}"
               fill="none" stroke="#e74c3c" stroke-width="11" stroke-linecap="butt"/>
-        <!-- Gradstreck och siffror -->
         {"".join(streck_svg)}
-        <!-- Visare -->
         <g transform="rotate({vinkel_visare:.1f} {cx} {cy})">
           <line x1="{cx}" y1="{cy}" x2="{cx}" y2="{cy - r + 14}"
                 stroke="{farg}" stroke-width="4.5" stroke-linecap="round"/>
@@ -164,7 +161,19 @@ def hamta_homey_data(homey_id: str, token: str):
     resp.raise_for_status()
     devices = resp.json()
     total_w = 0.0
-    kok_temp = None
+    temperaturer = {
+        "kok": None,
+        "sovrum": None,
+        "kallare": None,
+        "stugan": None,
+    }
+
+    namn_mapp = {
+        "Temperatur i köket - Temp 3": "kok",
+        "Temperatur sovrum - Sonoff": "sovrum",
+        "Temperatur i källaren": "kallare",
+        "Temperatur i stugan": "stugan",
+    }
 
     for dev in (devices.values() if isinstance(devices, dict) else devices):
         caps = dev.get("capabilitiesObj") or {}
@@ -172,12 +181,13 @@ def hamta_homey_data(homey_id: str, token: str):
         if isinstance(power.get("value"), (int, float)):
             total_w += power["value"]
 
-        if dev.get("name") == "Temperatur i köket - Temp 3":
+        nyckel = namn_mapp.get(dev.get("name"))
+        if nyckel:
             temp = caps.get("measure_temperature") or {}
             if isinstance(temp.get("value"), (int, float)):
-                kok_temp = temp["value"]
+                temperaturer[nyckel] = temp["value"]
 
-    return total_w, kok_temp
+    return total_w, temperaturer
 
 
 st.caption("Eva o Torbjörn")
@@ -189,11 +199,11 @@ st.write("Välkomna till vår hemsida! Grunden är igång för Homey Pro, Homey 
 def visa_energi():
     effekt_text = "Väntar på data"
     effekt_delta = "Homey Energy Dongle"
-    kok_temp = None
+    temperaturer = {"kok": None, "sovrum": None, "kallare": None, "stugan": None}
 
     if "homey_id" in st.secrets and "homey_token" in st.secrets:
         try:
-            total_w, kok_temp = hamta_homey_data(st.secrets["homey_id"], st.secrets["homey_token"])
+            total_w, temperaturer = hamta_homey_data(st.secrets["homey_id"], st.secrets["homey_token"])
             effekt_text = f"{total_w:.0f} W"
             effekt_delta = "Uppdaterat via Homey"
         except Exception as exc:
@@ -211,13 +221,26 @@ def visa_energi():
         except Exception:
             pris_delta = "Kunde inte hämta Tibber"
 
-    col1, col2, col3, col4 = st.columns(4)
+    col1, col2, col3 = st.columns(3)
     col1.metric("Husets effekt", effekt_text, effekt_delta)
     col2.metric("Zaptec laddare", "Väntar på data", "Status & effekt")
     col3.metric("Aktuellt elpris", pris_text, pris_delta)
-    with col4:
+
+    st.divider()
+
+    t1, t2, t3, t4 = st.columns(4)
+    with t1:
         st.caption("Temp i köket")
-        st.markdown(rita_klocktermometer(kok_temp), unsafe_allow_html=True)
+        st.markdown(rita_klocktermometer(temperaturer["kok"]), unsafe_allow_html=True)
+    with t2:
+        st.caption("Sovrum")
+        st.markdown(rita_klocktermometer(temperaturer["sovrum"]), unsafe_allow_html=True)
+    with t3:
+        st.caption("Källaren")
+        st.markdown(rita_klocktermometer(temperaturer["kallare"]), unsafe_allow_html=True)
+    with t4:
+        st.caption("Stugan")
+        st.markdown(rita_klocktermometer(temperaturer["stugan"]), unsafe_allow_html=True)
 
 
 visa_energi()
