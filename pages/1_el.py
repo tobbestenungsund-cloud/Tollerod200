@@ -34,7 +34,7 @@ with st.sidebar:
         st.switch_page("pages/2_lankar.py")
 
 
-@st.cache_data(ttl=300)
+@st.cache_data(ttl=60)
 def hamta_tibber_pris(token: str):
     query = """
     {
@@ -72,7 +72,7 @@ def hamta_tibber_pris(token: str):
     return None, None
 
 
-@st.cache_data(ttl=60)
+@st.cache_data(ttl=55)
 def hamta_homey_effekt(homey_id: str, token: str):
     resp = requests.get(
         f"https://{homey_id}.connect.athom.com/api/manager/devices/device",
@@ -94,30 +94,36 @@ st.caption("Eva o Torbjörn")
 st.title("Tolleröd – Energi & Laddning")
 st.write("Välkomna till vår hemsida! Grunden är igång för Homey Pro, Homey Energy Dongle, Zaptec och Tibber.")
 
-effekt_text = "Väntar på data"
-effekt_delta = "Homey Energy Dongle"
 
-if "homey_id" in st.secrets and "homey_token" in st.secrets:
-    try:
-        total_w = hamta_homey_effekt(st.secrets["homey_id"], st.secrets["homey_token"])
-        effekt_text = f"{total_w:.0f} W"
-        effekt_delta = "Uppdaterat via Homey"
-    except Exception as exc:
-        effekt_delta = f"Homey-fel: {type(exc).__name__}"
+@st.fragment(run_every=60)
+def visa_energi():
+    effekt_text = "Väntar på data"
+    effekt_delta = "Homey Energy Dongle"
 
-pris_text = "Väntar på data"
-pris_delta = "Tibber"
+    if "homey_id" in st.secrets and "homey_token" in st.secrets:
+        try:
+            total_w = hamta_homey_effekt(st.secrets["homey_id"], st.secrets["homey_token"])
+            effekt_text = f"{total_w:.0f} W"
+            effekt_delta = "Uppdaterat via Homey"
+        except Exception as exc:
+            effekt_delta = f"Homey-fel: {type(exc).__name__}"
 
-if "tibber_token" in st.secrets:
-    try:
-        total, currency = hamta_tibber_pris(st.secrets["tibber_token"])
-        if total is not None:
-            pris_text = f"{total:.2f} {currency}/kWh"
-            pris_delta = "Uppdaterat via Tibber"
-    except Exception:
-        pris_delta = "Kunde inte hämta Tibber"
+    pris_text = "Väntar på data"
+    pris_delta = "Tibber"
 
-col1, col2, col3 = st.columns(3)
-col1.metric("Husets effekt", effekt_text, effekt_delta)
-col2.metric("Zaptec laddare", "Väntar på data", "Status & effekt")
-col3.metric("Aktuellt elpris", pris_text, pris_delta)
+    if "tibber_token" in st.secrets:
+        try:
+            total, currency = hamta_tibber_pris(st.secrets["tibber_token"])
+            if total is not None:
+                pris_text = f"{total:.2f} {currency}/kWh"
+                pris_delta = "Uppdaterat via Tibber"
+        except Exception:
+            pris_delta = "Kunde inte hämta Tibber"
+
+    col1, col2, col3 = st.columns(3)
+    col1.metric("Husets effekt", effekt_text, effekt_delta)
+    col2.metric("Zaptec laddare", "Väntar på data", "Status & effekt")
+    col3.metric("Aktuellt elpris", pris_text, pris_delta)
+
+
+visa_energi()
