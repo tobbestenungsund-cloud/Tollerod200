@@ -73,9 +73,9 @@ def hamta_tibber_pris(token: str):
 
 
 @st.cache_data(ttl=60)
-def hamta_homey_effekt(token: str):
+def hamta_homey_effekt(homey_id: str, token: str):
     resp = requests.get(
-        "https://api.homey.app/api/manager/devices/device",
+        f"https://{homey_id}.connect.athom.com/api/manager/devices/device",
         headers={"Authorization": f"Bearer {token}"},
         timeout=10,
     )
@@ -97,13 +97,13 @@ st.write("Välkomna till vår hemsida! Grunden är igång för Homey Pro, Homey 
 effekt_text = "Väntar på data"
 effekt_delta = "Homey Energy Dongle"
 
-if "homey_token" in st.secrets:
+if "homey_id" in st.secrets and "homey_token" in st.secrets:
     try:
-        total_w = hamta_homey_effekt(st.secrets["homey_token"])
+        total_w = hamta_homey_effekt(st.secrets["homey_id"], st.secrets["homey_token"])
         effekt_text = f"{total_w:.0f} W"
         effekt_delta = "Uppdaterat via Homey"
-    except Exception:
-        effekt_delta = "Kunde inte hämta Homey"
+    except Exception as exc:
+        effekt_delta = f"Homey-fel: {type(exc).__name__}"
 
 pris_text = "Väntar på data"
 pris_delta = "Tibber"
