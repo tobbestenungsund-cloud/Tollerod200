@@ -72,9 +72,38 @@ def hamta_tibber_pris(token: str):
     return None, None
 
 
+@st.cache_data(ttl=60)
+def hamta_homey_effekt(token: str):
+    resp = requests.get(
+        "https://api.homey.app/api/manager/devices/device",
+        headers={"Authorization": f"Bearer {token}"},
+        timeout=10,
+    )
+    resp.raise_for_status()
+    devices = resp.json()
+    total_w = 0.0
+    for dev in (devices.values() if isinstance(devices, dict) else devices):
+        caps = dev.get("capabilitiesObj") or {}
+        power = caps.get("measure_power") or {}
+        if isinstance(power.get("value"), (int, float)):
+            total_w += power["value"]
+    return total_w
+
+
 st.caption("Eva o Torbjörn")
 st.title("Tolleröd – Energi & Laddning")
 st.write("Välkomna till vår hemsida! Grunden är igång för Homey Pro, Homey Energy Dongle, Zaptec och Tibber.")
+
+effekt_text = "Väntar på data"
+effekt_delta = "Homey Energy Dongle"
+
+if "homey_token" in st.secrets:
+    try:
+        total_w = hamta_homey_effekt(st.secrets["homey_token"])
+        effekt_text = f"{total_w:.0f} W"
+        effekt_delta = "Uppdaterat via Homey"
+    except Exception:
+        effekt_delta = "Kunde inte hämta Homey"
 
 pris_text = "Väntar på data"
 pris_delta = "Tibber"
@@ -89,6 +118,6 @@ if "tibber_token" in st.secrets:
         pris_delta = "Kunde inte hämta Tibber"
 
 col1, col2, col3 = st.columns(3)
-col1.metric("Husets effekt", "Väntar på data", "Homey Energy Dongle")
+col1.metric("Husets effekt", effekt_text, effekt_delta)
 col2.metric("Zaptec laddare", "Väntar på data", "Status & effekt")
 col3.metric("Aktuellt elpris", pris_text, pris_delta)
