@@ -34,6 +34,43 @@ with st.sidebar:
         st.switch_page("pages/2_lankar.py")
 
 
+def rita_klocktermometer(temp: float | None, min_t: float = 0.0, max_t: float = 35.0):
+    if temp is None:
+        return "<div style='text-align:center;color:#666;'>Väntar på data</div>"
+
+    t_clamped = max(min_t, min(max_t, temp))
+    andel = (t_clamped - min_t) / (max_t - min_t)
+    vinkel_deg = -120 + andel * 240  # -120° till +120°
+
+    # Färg efter temperatur
+    if temp < 17:
+        farg = "#2b7de9"
+    elif temp <= 22:
+        farg = "#2ecc71"
+    else:
+        farg = "#e74c3c"
+
+    return f"""
+    <div style="text-align:center;font-family:sans-serif;">
+      <svg viewBox="0 0 200 140" width="220">
+        <!-- Bakgrundsbåge -->
+        <path d="M 30 120 A 75 75 0 1 1 170 120"
+              fill="none" stroke="#e6e6e6" stroke-width="14" stroke-linecap="round"/>
+        <!-- Visare -->
+        <g transform="rotate({vinkel_deg:.1f} 100 100)">
+          <line x1="100" y1="100" x2="100" y2="38"
+                stroke="{farg}" stroke-width="5" stroke-linecap="round"/>
+        </g>
+        <circle cx="100" cy="100" r="8" fill="#333"/>
+        <text x="100" y="132" text-anchor="middle"
+              font-size="22" font-weight="bold" fill="#222">{temp:.1f} °C</text>
+        <text x="26" y="136" text-anchor="middle" font-size="11" fill="#777">{min_t:.0f}°</text>
+        <text x="174" y="136" text-anchor="middle" font-size="11" fill="#777">{max_t:.0f}°</text>
+      </svg>
+    </div>
+    """
+
+
 @st.cache_data(ttl=60)
 def hamta_tibber_pris(token: str):
     query = """
@@ -107,20 +144,15 @@ st.write("Välkomna till vår hemsida! Grunden är igång för Homey Pro, Homey 
 def visa_energi():
     effekt_text = "Väntar på data"
     effekt_delta = "Homey Energy Dongle"
-    temp_text = "Väntar på data"
-    temp_delta = "Temp 3"
+    kok_temp = None
 
     if "homey_id" in st.secrets and "homey_token" in st.secrets:
         try:
             total_w, kok_temp = hamta_homey_data(st.secrets["homey_id"], st.secrets["homey_token"])
             effekt_text = f"{total_w:.0f} W"
             effekt_delta = "Uppdaterat via Homey"
-            if kok_temp is not None:
-                temp_text = f"{kok_temp:.1f} °C"
-                temp_delta = "Uppdaterat via Homey"
         except Exception as exc:
             effekt_delta = f"Homey-fel: {type(exc).__name__}"
-            temp_delta = "Kunde inte hämta Homey"
 
     pris_text = "Väntar på data"
     pris_delta = "Tibber"
@@ -138,7 +170,9 @@ def visa_energi():
     col1.metric("Husets effekt", effekt_text, effekt_delta)
     col2.metric("Zaptec laddare", "Väntar på data", "Status & effekt")
     col3.metric("Aktuellt elpris", pris_text, pris_delta)
-    col4.metric("Temp i köket", temp_text, temp_delta)
+    with col4:
+        st.caption("Temp i köket")
+        st.markdown(rita_klocktermometer(kok_temp), unsafe_allow_html=True)
 
 
 visa_energi()
