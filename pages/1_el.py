@@ -1,3 +1,4 @@
+import math
 import requests
 import streamlit as st
 
@@ -34,38 +35,82 @@ with st.sidebar:
         st.switch_page("pages/2_lankar.py")
 
 
+def _punkt_pa_cirkel(cx: float, cy: float, r: float, vinkel_deg: float):
+    rad = math.radians(vinkel_deg - 90)
+    return cx + r * math.cos(rad), cy + r * math.sin(rad)
+
+
+def _bag_path(cx: float, cy: float, r: float, start_deg: float, end_deg: float):
+    x1, y1 = _punkt_pa_cirkel(cx, cy, r, start_deg)
+    x2, y2 = _punkt_pa_cirkel(cx, cy, r, end_deg)
+    large_arc = 1 if abs(end_deg - start_deg) > 180 else 0
+    sweep = 1 if end_deg >= start_deg else 0
+    return f"M {x1:.1f} {y1:.1f} A {r} {r} 0 {large_arc} {sweep} {x2:.1f} {y2:.1f}"
+
+
 def rita_klocktermometer(temp: float | None, min_t: float = 0.0, max_t: float = 35.0):
     if temp is None:
         return "<div style='text-align:center;color:#666;'>Väntar på data</div>"
 
-    t_clamped = max(min_t, min(max_t, temp))
-    andel = (t_clamped - min_t) / (max_t - min_t)
-    vinkel_deg = -120 + andel * 240  # -120° till +120°
+    cx, cy, r = 110.0, 110.0, 76.0
+    start_deg, end_deg = -120.0, 120.0
 
-    # Färg efter temperatur
+    def temp_till_vinkel(t: float):
+        t_clamped = max(min_t, min(max_t, t))
+        andel = (t_clamped - min_t) / (max_t - min_t)
+        return start_deg + andel * (end_deg - start_deg)
+
+    vinkel_bla = temp_till_vinkel(17.0)
+    vinkel_gron = temp_till_vinkel(24.0)
+    vinkel_visare = temp_till_vinkel(temp)
+
     if temp < 17:
         farg = "#2b7de9"
-    elif temp <= 22:
+    elif temp <= 24:
         farg = "#2ecc71"
     else:
         farg = "#e74c3c"
 
+    streck_svg = []
+    for t in range(int(min_t), int(max_t) + 1):
+        v = temp_till_vinkel(float(t))
+        ar_huvud = (t % 5 == 0)
+        y_yttre = r
+        y_inre = r - (12 if ar_huvud else 6)
+        x1, y1 = _punkt_pa_cirkel(cx, cy, y_inre, v)
+        x2, y2 = _punkt_pa_cirkel(cx, cy, y_yttre, v)
+        tjocklek = 2.2 if ar_huvud else 1.1
+        streck_svg.append(
+            f'<line x1="{x1:.1f}" y1="{y1:.1f}" x2="{x2:.1f}" y2="{y2:.1f}" '
+            f'stroke="#555" stroke-width="{tjocklek}"/>'
+        )
+        if ar_huvud:
+            tx, ty = _punkt_pa_cirkel(cx, cy, r - 24, v)
+            streck_svg.append(
+                f'<text x="{tx:.1f}" y="{ty + 3:.1f}" text-anchor="middle" '
+                f'font-size="9.5" fill="#444">{t}</text>'
+            )
+
     return f"""
     <div style="text-align:center;font-family:sans-serif;">
-      <svg viewBox="0 0 200 140" width="220">
-        <!-- Bakgrundsbåge -->
-        <path d="M 30 120 A 75 75 0 1 1 170 120"
-              fill="none" stroke="#e6e6e6" stroke-width="14" stroke-linecap="round"/>
+      <svg viewBox="0 0 220 175" width="250">
+        <!-- Färgzoner: <17 blå, 17-24 grön, >24 röd -->
+        <path d="{_bag_path(cx, cy, r, start_deg, vinkel_bla)}"
+              fill="none" stroke="#2b7de9" stroke-width="11" stroke-linecap="butt"/>
+        <path d="{_bag_path(cx, cy, r, vinkel_bla, vinkel_gron)}"
+              fill="none" stroke="#2ecc71" stroke-width="11" stroke-linecap="butt"/>
+        <path d="{_bag_path(cx, cy, r, vinkel_gron, end_deg)}"
+              fill="none" stroke="#e74c3c" stroke-width="11" stroke-linecap="butt"/>
+        <!-- Gradstreck och siffror -->
+        {"".join(streck_svg)}
         <!-- Visare -->
-        <g transform="rotate({vinkel_deg:.1f} 100 100)">
-          <line x1="100" y1="100" x2="100" y2="38"
-                stroke="{farg}" stroke-width="5" stroke-linecap="round"/>
+        <g transform="rotate({vinkel_visare:.1f} {cx} {cy})">
+          <line x1="{cx}" y1="{cy}" x2="{cx}" y2="{cy - r + 14}"
+                stroke="{farg}" stroke-width="4.5" stroke-linecap="round"/>
         </g>
-        <circle cx="100" cy="100" r="8" fill="#333"/>
-        <text x="100" y="132" text-anchor="middle"
-              font-size="22" font-weight="bold" fill="#222">{temp:.1f} °C</text>
-        <text x="26" y="136" text-anchor="middle" font-size="11" fill="#777">{min_t:.0f}°</text>
-        <text x="174" y="136" text-anchor="middle" font-size="11" fill="#777">{max_t:.0f}°</text>
+        <circle cx="{cx}" cy="{cy}" r="7.5" fill="#222"/>
+        <text x="{cx}" y="162" text-anchor="middle"
+              font-size="22" font-weight="bold" fill="{farg}">{temp:.1f} °C</text>
       </svg>
     </div>
     """
