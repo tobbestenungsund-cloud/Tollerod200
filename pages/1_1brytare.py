@@ -120,6 +120,19 @@ BRYTARE = [
         "har_dimmer": False,
         "typ": "tuya",
     },
+    {
+        "rum": "Utomhus",
+        "nyckel": "altan",
+        "etikett": "Altan",
+        "pa_namn": "lampa altan på",
+        "pa_kandidater": ["lampa altan på", "altan på", "altan", "altanbelysning", "lampor altan"],
+        "av_namn": "lampa altan av",
+        "av_kandidater": ["lampa altan av", "altan av"],
+        "flow_av_secret": "homey_flow_altan_av",
+        "toggle_fallback": True,
+        "har_dimmer": False,
+        "typ": "homey",
+    },
 ]
 
 
