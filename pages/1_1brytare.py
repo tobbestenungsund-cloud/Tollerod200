@@ -191,6 +191,29 @@ def hamta_alla_enheter(homey_id: str, token: str) -> dict[str, dict]:
     return resultat
 
 
+@st.cache_data(ttl=30)
+def hamta_alla_flows(homey_id: str, token: str) -> list[dict]:
+    resp = requests.get(
+        f"https://{homey_id}.connect.athom.com/api/manager/flow/flow",
+        headers=_homey_headers(token),
+        timeout=10,
+    )
+    resp.raise_for_status()
+    data = resp.json()
+    flows = list(data.values()) if isinstance(data, dict) else data
+    resultat = []
+    for fl in flows:
+        resultat.append(
+            {
+                "id": fl.get("id", ""),
+                "name": fl.get("name", ""),
+                "enabled": fl.get("enabled", True),
+            }
+        )
+    resultat.sort(key=lambda item: (item["name"] or "").lower())
+    return resultat
+
+
 def _hitta_enhet(alla_enheter: dict[str, dict], *kandidater: str) -> dict | None:
     for namn in kandidater:
         if namn and namn.strip().lower() in alla_enheter:
@@ -387,8 +410,24 @@ for kol, b in zip(kolumner, BRYTARE):
                         except Exception as exc:
                             st.error(f"Kunde inte släcka: {type(exc).__name__}: {exc}")
 
-with st.expander("Visa enhetsnamn i Homey"):
-    if st.button("Uppdatera enhetslista"):
-        hamta_alla_enheter.clear()
-        st.rerun()
-    st.write(sorted(alla_enheter.keys()))
+exp_enheter, exp_flows = st.columns(2)
+
+with exp_enheter:
+    with st.expander("Visa enhetsnamn i Homey"):
+        if st.button("Uppdatera enhetslista"):
+            hamta_alla_enheter.clear()
+            st.rerun()
+        st.write(sorted(alla_enheter.keys()))
+
+with exp_flows:
+    with st.expander("Visa flows i Homey"):
+        if st.button("Uppdatera flowlista"):
+            hamta_alla_flows.clear()
+            st.rerun()
+        try:
+            alla_flows = hamta_alla_flows(homey_id, homey_token)
+            sok = st.text_input("Filtrera flows", placeholder="t.ex. trappa").strip().lower()
+            visade_flows = [f for f in alla_flows if not sok or sok in (f["name"] or "").lower()]
+            st.dataframe(visade_flows, use_container_width=True, hide_index=True)
+        except Exception as exc:
+            st.error(f"Kunde inte hämta flows från Homey Pro: {type(exc).__name__}: {exc}")
