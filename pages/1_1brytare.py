@@ -99,7 +99,7 @@ BRYTARE = [
         "typ": "homey",
     },
     {
-        "rum": "Hall / Trappa",
+        "rum": "Utomhus",
         "nyckel": "trappa",
         "etikett": "Trappa",
         "pa_namn": "lampa trappa på",
