@@ -88,15 +88,23 @@ def hamta_tibber_idag_pris(token: str) -> pd.DataFrame:
                     dt = datetime.fromisoformat(starts_at).astimezone(
                         ZoneInfo("Europe/Stockholm")
                     )
+                    pris = float(total)
+                    if pris < 0.8:
+                        niva = "Under 0,80 kr"
+                    elif pris <= 1.5:
+                        niva = "0,80 – 1,50 kr"
+                    else:
+                        niva = "Över 1,50 kr"
                     rader.append(
                         {
                             "Tid": dt.strftime("%H:%M"),
-                            "Pris (kr/kWh)": float(total),
+                            "Pris (kr/kWh)": pris,
+                            "Nivå": niva,
                         }
                     )
             if rader:
                 return pd.DataFrame(rader)
-    return pd.DataFrame(columns=["Tid", "Pris (kr/kWh)"])
+    return pd.DataFrame(columns=["Tid", "Pris (kr/kWh)", "Nivå"])
 
 
 @st.cache_data(ttl=300)
@@ -189,22 +197,64 @@ try:
     df_idag = hamta_tibber_idag_pris(st.secrets["tibber_token"])
 except Exception as exc:
     st.error(f"Kunde inte hämta dagens priser från Tibber: {type(exc).__name__}")
-    df_idag = pd.DataFrame(columns=["Tid", "Pris (kr/kWh)"])
+    df_idag = pd.DataFrame(columns=["Tid", "Pris (kr/kWh)", "Nivå"])
 
 if df_idag.empty:
     st.info("Inga priser hittades för idag.")
 else:
-    pris_diagram = (
+    st.markdown(
+        "**Grön:** Under 0,80 kr/kWh &nbsp;&nbsp;|&nbsp;&nbsp; **Gul:** 0,80–1,50 kr/kWh &nbsp;&nbsp;|&nbsp;&nbsp; **Röd:** Över 1,50 kr/kWh"
+    )
+
+    p_min = min(0.0, float(df_idag["Pris (kr/kWh)"].min()))
+    p_max = max(float(df_idag["Pris (kr/kWh)"].max()), 0.1)
+
+    def offset(v: float) -> float:
+        return max(0.0, min(1.0, (v - p_min) / (p_max - p_min)))
+
+    linje_gradient = alt.Gradient(
+        gradient="linear",
+        x1=0,
+        x2=0,
+        y1=1,
+        y2=0,
+        stops=[
+            alt.GradientStop(color="#2ecc71", offset=0.0),
+            alt.GradientStop(color="#2ecc71", offset=offset(0.8)),
+            alt.GradientStop(color="#f1c40f", offset=offset(0.8)),
+            alt.GradientStop(color="#f1c40f", offset=offset(1.5)),
+            alt.GradientStop(color="#e74c3c", offset=offset(1.5)),
+            alt.GradientStop(color="#e74c3c", offset=1.0),
+        ],
+    )
+
+    pris_linje = (
         alt.Chart(df_idag)
-        .mark_bar(color="#e67e22")
+        .mark_line(stroke=linje_gradient, strokeWidth=3)
         .encode(
             x=alt.X("Tid:N", title="Tid", axis=alt.Axis(labelAngle=-45, labelOverlap=True)),
-            y=alt.Y("Pris (kr/kWh):Q", title="Pris (kr/kWh)"),
-            tooltip=["Tid", alt.Tooltip("Pris (kr/kWh):Q", format=".2f")],
+            y=alt.Y(
+                "Pris (kr/kWh):Q",
+                title="Pris (kr/kWh)",
+                scale=alt.Scale(domain=[p_min, p_max]),
+            ),
         )
-        .properties(height=300)
     )
-    st.altair_chart(pris_diagram, use_container_width=True)
+
+    pris_punkter = (
+        alt.Chart(df_idag)
+        .mark_circle(size=30, opacity=0.0)
+        .encode(
+            x="Tid:N",
+            y="Pris (kr/kWh):Q",
+            tooltip=["Tid", alt.Tooltip("Pris (kr/kWh):Q", format=".2f"), "Nivå"],
+        )
+    )
+
+    st.altair_chart(
+        (pris_linje + pris_punkter).properties(height=320),
+        use_container_width=True,
+    )
 
     min_rad = df_idag.loc[df_idag["Pris (kr/kWh)"].idxmin()]
     max_rad = df_idag.loc[df_idag["Pris (kr/kWh)"].idxmax()]
