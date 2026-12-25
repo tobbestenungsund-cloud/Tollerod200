@@ -120,6 +120,98 @@ def hamta_open_meteo_vecka(lat: float = 57.90, lon: float = 12.06) -> pd.DataFra
     return pd.DataFrame(columns=["Medeltemp (°C)"])
 
 
+# --- Zaptec API-hjälpfunktioner ---
+@st.cache_data(ttl=1800)
+def zaptec_hamta_token(username: str, password: str) -> str:
+    resp = requests.post(
+        "https://api.zaptec.com/oauth/token",
+        data={
+            "grant_type": "password",
+            "username": username,
+            "password": password,
+        },
+        headers={
+            "Content-Type": "application/x-www-form-urlencoded",
+            "User-Agent": "EvaTorbjornStreamlit/1.0",
+        },
+        timeout=10,
+    )
+    resp.raise_for_status()
+    return resp.json()["access_token"]
+
+
+@st.cache_data(ttl=120)
+def zaptec_hamta_data(username: str, password: str, charger_id: str = "") -> tuple[dict, pd.DataFrame]:
+    token = zaptec_hamta_token(username, password)
+    headers = {
+        "Authorization": f"Bearer {token}",
+        "User-Agent": "EvaTorbjornStreamlit/1.0",
+    }
+
+    if not charger_id:
+        r_chargers = requests.get("https://api.zaptec.com/api/chargers", headers=headers, timeout=10)
+        r_chargers.raise_for_status()
+        chargers = r_chargers.json().get("Data") or []
+        if not chargers:
+            return {}, pd.DataFrame()
+        charger = chargers[0]
+        charger_id = charger.get("Id", "")
+        charger_name = charger.get("Name", "Zaptec")
+    else:
+        r_charger = requests.get(f"https://api.zaptec.com/api/chargers/{charger_id}", headers=headers, timeout=10)
+        r_charger.raise_for_status()
+        charger = r_charger.json()
+        charger_name = charger.get("Name", "Zaptec")
+
+    # Hämta aktuell effekt (ObservationId 513 = TotalChargePower i W)
+    r_state = requests.get(
+        f"https://api.zaptec.com/api/chargers/{charger_id}/state",
+        headers=headers,
+        timeout=10,
+    )
+    r_state.raise_for_status()
+    state_list = r_state.json() or []
+    effekt_w = 0.0
+    for obs in state_list:
+        if obs.get("StateId") == 513:
+            try:
+                effekt_w = float(obs.get("ValueAsString", 0))
+            except (TypeError, ValueError):
+                effekt_w = 0.0
+            break
+
+    # Hämta laddhistorik (senaste sessionerna)
+    r_hist = requests.get(
+        "https://api.zaptec.com/api/chargehistory",
+        params={"ChargerId": charger_id, "DetailLevel": 0, "PageSize": 20},
+        headers=headers,
+        timeout=10,
+    )
+    r_hist.raise_for_status()
+    sessions = r_hist.json().get("Data") or []
+    rader = []
+    for s in sessions:
+        start = str(s.get("StartDateTime", ""))[:16].replace("T", " ")
+        slut = str(s.get("EndDateTime", ""))[:16].replace("T", " ")
+        energi = s.get("Energy")
+        if isinstance(energi, (int, float)):
+            rader.append(
+                {
+                    "Start": start,
+                    "Slut": slut,
+                    "Energi (kWh)": float(energi),
+                }
+            )
+    df_hist = pd.DataFrame(rader)
+    info = {
+        "name": charger_name,
+        "id": charger_id,
+        "power_kw": effekt_w / 1000.0,
+        "online": charger.get("IsOnline", False),
+    }
+    return info, df_hist
+
+
 st.title("Sammanställning")
 st.subheader("Elförbrukning & medeltemperatur senaste 7 dagarna")
 
@@ -219,3 +311,39 @@ else:
             "Medeltemp (°C)": st.column_config.NumberColumn(format="%.1f °C"),
         },
     )
+
+# --- Zaptec billaddning ---
+st.divider()
+st.subheader("Billaddning (Zaptec)")
+
+z_user = st.secrets.get("zaptec_username", "")
+z_pass = st.secrets.get("zaptec_password", "")
+z_id = st.secrets.get("zaptec_charger_id", "")
+
+if not z_user or not z_pass:
+    st.info("Lägg in `zaptec_username` och `zaptec_password` i Streamlit Cloud → Secrets för att visa ladddata.")
+else:
+    try:
+        z_info, df_zaptec = zaptec_hamta_data(z_user, z_pass, z_id)
+        if not z_info:
+            st.warning("Ingen Zaptec-laddare hittades på kontot.")
+        else:
+            zc1, zc2, zc3 = st.columns(3)
+            zc1.metric("Laddare", z_info["name"])
+            zc2.metric("Aktuell effekt", f"{z_info['power_kw']:.2f} kW")
+            if not df_zaptec.empty:
+                zc3.metric("Senaste sessionen", f"{df_zaptec['Energi (kWh)'].iloc[0]:.2f} kWh")
+            else:
+                zc3.metric("Status", "Online" if z_info["online"] else "Offline")
+
+            if not df_zaptec.empty:
+                st.dataframe(
+                    df_zaptec,
+                    use_container_width=True,
+                    hide_index=True,
+                    column_config={
+                        "Energi (kWh)": st.column_config.NumberColumn(format="%.2f kWh"),
+                    },
+                )
+    except Exception as exc:
+        st.error(f"Kunde inte hämta data från Zaptec: {type(exc).__name__}: {exc}")
