@@ -46,6 +46,20 @@ BRYTARE = [
         "av_namn": "lampa diskbänk av",
         "flow_av_secret": "homey_flow_diskbank_av",
     },
+    {
+        "nyckel": "spis",
+        "etikett": "Spis",
+        "pa_namn": "lampa spis på",
+        "av_namn": "lampa spis av",
+        "flow_av_secret": "homey_flow_spis_av",
+    },
+    {
+        "nyckel": "taklampa_vardagsrum",
+        "etikett": "Vardagsrum",
+        "pa_namn": "taklampa vardagsrum på",
+        "av_namn": "taklampa vardagsrum av",
+        "flow_av_secret": "homey_flow_taklampa_vardagsrum_av",
+    },
 ]
 
 
@@ -73,6 +87,8 @@ def _knapp_data_uri(ar_pa: bool, etikett: str) -> str:
         glod_fyll = "#9aa7c7"
         stralar = ""
 
+    font_size = "16" if len(etikett) > 9 else "20"
+
     svg = f"""
     <svg xmlns="http://www.w3.org/2000/svg" width="200" height="200" viewBox="0 0 200 200">
       <defs>
@@ -94,7 +110,7 @@ def _knapp_data_uri(ar_pa: bool, etikett: str) -> str:
       <rect x="88" y="120" width="24" height="8" rx="3" fill="#dfe3ea" stroke="#1b264f" stroke-width="2.5"/>
       <rect x="92" y="130" width="16" height="6" rx="2" fill="#9aa0a6"/>
       <text x="100" y="160" text-anchor="middle" font-family="sans-serif"
-            font-size="20" font-weight="700" fill="#ffffff">{etikett}</text>
+            font-size="{font_size}" font-weight="700" fill="#ffffff">{etikett}</text>
     </svg>
     """.strip()
     b64 = base64.b64encode(svg.encode("utf-8")).decode("ascii")
@@ -127,6 +143,13 @@ def hamta_alla_enheter(homey_id: str, token: str) -> dict[str, dict]:
                 "capability": cap_val,
             }
     return resultat
+
+
+def _hitta_enhet(alla_enheter: dict[str, dict], *kandidater: str) -> dict | None:
+    for namn in kandidater:
+        if namn and namn.lower() in alla_enheter:
+            return alla_enheter[namn.lower()]
+    return None
 
 
 def tryck_knapp(homey_id: str, token: str, device_id: str, capability: str) -> None:
@@ -212,14 +235,18 @@ for kol, b in zip(kolumner, BRYTARE):
         if st.button(" ", key=btn_key):
             try:
                 if not ar_pa:
-                    pa_enhet = alla_enheter.get(b["pa_namn"])
+                    pa_enhet = _hitta_enhet(
+                        alla_enheter,
+                        b["pa_namn"],
+                        b["etikett"].lower(),
+                    )
                     if not pa_enhet or not pa_enhet.get("id"):
                         st.error(f"Hittade inte '{b['pa_namn']}' i Homey Pro.")
                         st.stop()
                     tryck_knapp(homey_id, homey_token, pa_enhet["id"], pa_enhet["capability"])
                     st.session_state[state_key] = True
                 else:
-                    av_enhet = alla_enheter.get(b["av_namn"])
+                    av_enhet = _hitta_enhet(alla_enheter, b["av_namn"])
                     flow_av = st.secrets.get(b["flow_av_secret"])
                     if av_enhet and av_enhet.get("id"):
                         tryck_knapp(homey_id, homey_token, av_enhet["id"], av_enhet["capability"])
