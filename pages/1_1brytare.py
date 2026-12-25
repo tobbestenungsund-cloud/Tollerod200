@@ -157,7 +157,12 @@ def hamta_alla_enheter(homey_id: str, token: str) -> dict[str, dict]:
     for dev in devices:
         namn = (dev.get("name") or "").strip().lower()
         caps = dev.get("capabilities") or []
-        cap_val = "button.command_0" if "button.command_0" in caps else (caps[0] if caps else "onoff")
+        if "onoff" in caps:
+            cap_val = "onoff"
+        elif "button.command_0" in caps:
+            cap_val = "button.command_0"
+        else:
+            cap_val = caps[0] if caps else "onoff"
         if namn:
             resultat[namn] = {
                 "id": dev.get("id"),
@@ -181,11 +186,11 @@ def _liknande_namn(alla_enheter: dict[str, dict], sokord: str) -> list[str]:
     return sorted(namn for namn in alla_enheter if any(ord_ in namn for ord_ in nyckelord))
 
 
-def tryck_knapp(homey_id: str, token: str, device_id: str, capability: str) -> None:
+def tryck_knapp(homey_id: str, token: str, device_id: str, capability: str, value: bool = True) -> None:
     resp = requests.put(
         f"https://{homey_id}.connect.athom.com/api/manager/devices/device/{device_id}/capability/{capability}",
         headers={**_homey_headers(token), "Content-Type": "application/json"},
-        json={"value": True},
+        json={"value": value},
         timeout=10,
     )
     resp.raise_for_status()
@@ -271,18 +276,20 @@ for kol, b in zip(kolumner, BRYTARE):
                         extra = f" Liknande i Homey: {', '.join(forslag)}." if forslag else ""
                         st.error(f"Hittade inte '{b['pa_namn']}' i Homey Pro.{extra}")
                         st.stop()
-                    tryck_knapp(homey_id, homey_token, pa_enhet["id"], pa_enhet["capability"])
+                    tryck_knapp(homey_id, homey_token, pa_enhet["id"], pa_enhet["capability"], True)
                     st.session_state[state_key] = True
                 else:
                     av_kandidater = [b["av_namn"], *b.get("av_kandidater", [])]
                     av_enhet = _hitta_enhet(alla_enheter, *av_kandidater)
                     flow_av = st.secrets.get(b["flow_av_secret"])
                     if av_enhet and av_enhet.get("id"):
-                        tryck_knapp(homey_id, homey_token, av_enhet["id"], av_enhet["capability"])
+                        av_val = False if av_enhet["capability"] == "onoff" else True
+                        tryck_knapp(homey_id, homey_token, av_enhet["id"], av_enhet["capability"], av_val)
                     elif flow_av:
                         trigga_flow(homey_id, homey_token, flow_av)
                     elif b.get("toggle_fallback") and pa_enhet and pa_enhet.get("id"):
-                        tryck_knapp(homey_id, homey_token, pa_enhet["id"], pa_enhet["capability"])
+                        av_val = False if pa_enhet["capability"] == "onoff" else True
+                        tryck_knapp(homey_id, homey_token, pa_enhet["id"], pa_enhet["capability"], av_val)
                     else:
                         forslag = _liknande_namn(alla_enheter, b["av_namn"])
                         extra = f" Liknande i Homey: {', '.join(forslag)}." if forslag else ""
