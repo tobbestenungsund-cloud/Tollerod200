@@ -315,19 +315,34 @@ if not df_hus.empty:
 total_hus_kwh_7d = float(df_hus["Elförbrukning (kWh)"].sum()) if not df_hus.empty else 0.0
 total_ladd_kwh_7d = float(df_hus["Billaddning (kWh)"].sum()) if "Billaddning (kWh)" in df_hus.columns else 0.0
 
-# --- Månadsuppskattning inkl. fast avgift (EXKL. billaddning) ---
-st.subheader("Uppskattad månadskostnad (inkl. fast avgift, exkl. billaddning)")
+# --- Månadsuppskattning inkl. fast avgift ---
+st.subheader("Uppskattad månadskostnad (inkl. fast avgift)")
+
+st.caption("Exkl. billaddning")
 m1, m2, m3 = st.columns(3)
 m1.metric("Fast avgift / månad", f"{fast_avgift_manad:.2f} kr")
 if total_kwh_tmp > 0:
     beraknad_manads_hus_kwh = total_hus_kwh_7d * (30.0 / 7.0)
-    beraknad_rorlig_manad = beraknad_manads_hus_kwh * total_pris_kr_per_kwh
-    beraknad_total_manad = beraknad_rorlig_manad + fast_avgift_manad
-    m2.metric("Uppskattad rörlig (30 d)", f"{beraknad_rorlig_manad:.0f} kr")
-    m3.metric("Uppskattad total (30 d)", f"{beraknad_total_manad:.0f} kr")
+    beraknad_rorlig_manad_hus = beraknad_manads_hus_kwh * total_pris_kr_per_kwh
+    beraknad_total_manad_hus = beraknad_rorlig_manad_hus + fast_avgift_manad
+    m2.metric("Uppskattad rörlig (30 d)", f"{beraknad_rorlig_manad_hus:.0f} kr")
+    m3.metric("Uppskattad total (30 d)", f"{beraknad_total_manad_hus:.0f} kr")
 else:
     m2.metric("Uppskattad rörlig (30 d)", "–")
     m3.metric("Uppskattad total (30 d)", "–")
+
+st.caption("Inkl. billaddning")
+m4, m5, m6 = st.columns(3)
+m4.metric("Fast avgift / månad", f"{fast_avgift_manad:.2f} kr")
+if total_kwh_tmp > 0:
+    beraknad_manads_total_kwh = total_kwh_tmp * (30.0 / 7.0)
+    beraknad_rorlig_manad_total = beraknad_manads_total_kwh * total_pris_kr_per_kwh
+    beraknad_total_manad_total = beraknad_rorlig_manad_total + fast_avgift_manad
+    m5.metric("Uppskattad rörlig (30 d)", f"{beraknad_rorlig_manad_total:.0f} kr")
+    m6.metric("Uppskattad total (30 d)", f"{beraknad_total_manad_total:.0f} kr")
+else:
+    m5.metric("Uppskattad rörlig (30 d)", "–")
+    m6.metric("Uppskattad total (30 d)", "–")
 
 st.subheader("Elförbrukning (exkl. billaddning) & medeltemperatur senaste 7 dagarna")
 if total_ladd_kwh_7d > 0:
