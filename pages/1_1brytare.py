@@ -36,6 +36,7 @@ BRYTARE = [
         "nyckel": "matbord",
         "etikett": "Matbord",
         "pa_namn": "lampa matbord på",
+        "pa_kandidater": ["lampa matbord på", "matbord på", "matbord"],
         "av_namn": "lampa matbord av",
         "av_kandidater": ["lampa matbord av", "matbord av"],
         "flow_av_secret": "homey_flow_matbord_av",
@@ -45,6 +46,7 @@ BRYTARE = [
         "nyckel": "diskbank",
         "etikett": "Diskbänk",
         "pa_namn": "lampa diskbänk på",
+        "pa_kandidater": ["lampa diskbänk på", "diskbänk på", "diskbank på", "diskbänk"],
         "av_namn": "lampa diskbänk av",
         "av_kandidater": ["lampa diskbänk av", "diskbänk av", "diskbank av"],
         "flow_av_secret": "homey_flow_diskbank_av",
@@ -54,6 +56,7 @@ BRYTARE = [
         "nyckel": "spis",
         "etikett": "Spis",
         "pa_namn": "lampa spis på",
+        "pa_kandidater": ["lampa spis på", "spis på", "spis"],
         "av_namn": "lampa spis av",
         "av_kandidater": ["lampa spis av", "spis av"],
         "flow_av_secret": "homey_flow_spis_av",
@@ -63,8 +66,19 @@ BRYTARE = [
         "nyckel": "taklampa_vardagsrum",
         "etikett": "Vardagsrum",
         "pa_namn": "taklampa vardagsrum på",
+        "pa_kandidater": [
+            "taklampa vardagsrum på",
+            "lampa vardagsrum på",
+            "vardagsrum på",
+            "taklampa vardagsrum",
+            "vardagsrum",
+        ],
         "av_namn": "taklampa vardagsrum av",
-        "av_kandidater": ["taklampa vardagsrum av", "vardagsrum av"],
+        "av_kandidater": [
+            "taklampa vardagsrum av",
+            "lampa vardagsrum av",
+            "vardagsrum av",
+        ],
         "flow_av_secret": "homey_flow_taklampa_vardagsrum_av",
         "toggle_fallback": False,
     },
@@ -160,6 +174,13 @@ def _hitta_enhet(alla_enheter: dict[str, dict], *kandidater: str) -> dict | None
     return None
 
 
+def _liknande_namn(alla_enheter: dict[str, dict], sokord: str) -> list[str]:
+    nyckelord = [ord_ for ord_ in sokord.lower().split() if ord_ not in {"lampa", "taklampa", "på", "av"}]
+    if not nyckelord:
+        return []
+    return sorted(namn for namn in alla_enheter if any(ord_ in namn for ord_ in nyckelord))
+
+
 def tryck_knapp(homey_id: str, token: str, device_id: str, capability: str) -> None:
     resp = requests.put(
         f"https://{homey_id}.connect.athom.com/api/manager/devices/device/{device_id}/capability/{capability}",
@@ -242,10 +263,13 @@ for kol, b in zip(kolumner, BRYTARE):
     with kol:
         if st.button(" ", key=btn_key):
             try:
-                pa_enhet = _hitta_enhet(alla_enheter, b["pa_namn"], b["etikett"].lower())
+                pa_kandidater = [b["pa_namn"], *b.get("pa_kandidater", []), b["etikett"].lower()]
+                pa_enhet = _hitta_enhet(alla_enheter, *pa_kandidater)
                 if not ar_pa:
                     if not pa_enhet or not pa_enhet.get("id"):
-                        st.error(f"Hittade inte '{b['pa_namn']}' i Homey Pro.")
+                        forslag = _liknande_namn(alla_enheter, b["pa_namn"])
+                        extra = f" Liknande i Homey: {', '.join(forslag)}." if forslag else ""
+                        st.error(f"Hittade inte '{b['pa_namn']}' i Homey Pro.{extra}")
                         st.stop()
                     tryck_knapp(homey_id, homey_token, pa_enhet["id"], pa_enhet["capability"])
                     st.session_state[state_key] = True
