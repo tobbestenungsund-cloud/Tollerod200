@@ -50,7 +50,7 @@ BRYTARE = [
         "av_namn": "lampa diskbänk av",
         "av_kandidater": ["lampa diskbänk av", "diskbänk av", "diskbank av"],
         "flow_av_secret": "homey_flow_diskbank_av",
-        "toggle_fallback": False,
+        "toggle_fallback": True,
     },
     {
         "nyckel": "spis",
