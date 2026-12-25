@@ -623,9 +623,7 @@ for rum_namn, rum_brytare in rum_grupper.items():
                                     tryck_knapp(homey_id, homey_token, av_enhet["id"], av_enhet["capability"], av_val)
                                 elif flow_av:
                                     trigga_flow(homey_id, homey_token, flow_av)
-                                elif pa_enhet and pa_enhet.get("id") and pa_enhet["capability"] == "onoff":
-                                    tryck_knapp(homey_id, homey_token, pa_enhet["id"], "onoff", False)
-                                elif b.get("toggle_fallback") and pa_enhet and pa_enhet.get("id"):
+                                elif pa_enhet and pa_enhet.get("id"):
                                     av_val = False if pa_enhet["capability"] == "onoff" else True
                                     tryck_knapp(homey_id, homey_token, pa_enhet["id"], pa_enhet["capability"], av_val)
                                 else:
@@ -641,6 +639,19 @@ for rum_namn, rum_brytare in rum_grupper.items():
                     st.rerun()
                 except Exception as exc:
                     st.error(f"Kunde inte ändra status: {type(exc).__name__}: {exc}")
+
+            if not b.get("har_dimmer") and ar_pa and b.get("typ") != "tuya":
+                if st.button("Släck", key=f"{b['nyckel']}_force_off"):
+                    try:
+                        pa_kandidater = [b["pa_namn"], *b.get("pa_kandidater", []), b["etikett"].lower()]
+                        pa_enhet = _hitta_enhet(alla_enheter, alla_enheter_lista, b, *pa_kandidater)
+                        if pa_enhet and pa_enhet.get("id"):
+                            satt_capability(homey_id, homey_token, pa_enhet["id"], "onoff", False)
+                        st.session_state[state_key] = False
+                        hamta_alla_enheter.clear()
+                        st.rerun()
+                    except Exception as exc:
+                        st.error(f"Kunde inte släcka: {type(exc).__name__}: {exc}")
 
             if b.get("har_dimmer") and st.session_state[dim_open_key]:
                 pa_kandidater = [b["pa_namn"], *b.get("pa_kandidater", []), b["etikett"].lower()]
