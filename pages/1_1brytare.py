@@ -137,7 +137,7 @@ BRYTARE = [
         "av_kandidater": ["lampa altan av", "altan av"],
         "flow_av_secret": "homey_flow_altan_av",
         "toggle_fallback": True,
-        "har_dimmer": True,
+        "har_dimmer": False,
         "typ": "homey",
     },
 ]
