@@ -79,6 +79,8 @@ def hamta_enhet(homey_id: str, token: str, malnamn: str = "lampa matbord på") -
                 "id": dev.get("id"),
                 "name": namn,
                 "onoff": bool(onoff.get("value", False)),
+                "capabilities": dev.get("capabilities") or [],
+                "driverId": dev.get("driverId"),
             }
     return None
 
@@ -129,3 +131,18 @@ with kol_bild:
 with kol_info:
     st.subheader(enhet["name"])
     st.write(f"Status: **{'PÅ' if ar_pa else 'AV'}**")
+
+with st.expander("Visa teknisk info om Lampa matbord på"):
+    try:
+        resp = requests.get(
+            f"https://{homey_id}.connect.athom.com/api/manager/devices/device/{enhet['id']}",
+            headers=_homey_headers(homey_token),
+            timeout=10,
+        )
+        resp.raise_for_status()
+        info = resp.json()
+        st.write("**Capabilities:**", info.get("capabilities"))
+        st.write("**CapabilitiesObj:**", info.get("capabilitiesObj"))
+        st.write("**Driver:**", info.get("driverId"))
+    except Exception as exc:
+        st.error(f"Kunde inte hämta teknisk info: {type(exc).__name__}: {exc}")
