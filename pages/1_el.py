@@ -157,32 +157,6 @@ def hamta_tibber_pris(token: str):
     return None, None
 
 
-@st.cache_data(ttl=300)
-def hamta_smhi_vader(lat: float = 57.90, lon: float = 12.06):
-    url = (
-        f"https://opendata-download-metfcst.smhi.se/api/category/pmp3g/version/2/"
-        f"geotype/point/lon/{lon:.6f}/lat/{lat:.6f}/data.json"
-    )
-    resp = requests.get(url, timeout=10)
-    resp.raise_for_status()
-    serie = (resp.json().get("timeSeries") or [])
-    if not serie:
-        return None, None, None
-    params = {p["name"]: p["values"][0] for p in (serie[0].get("parameters") or []) if p.get("values")}
-    temp = params.get("t")
-    vind = params.get("ws")
-    symbol = int(params["Wsymb2"]) if params.get("Wsymb2") is not None else None
-    beskrivning = {
-        1: "Klart", 2: "Mest klart", 3: "Växlande molnighet", 4: "Halvklart",
-        5: "Molnigt", 6: "Mulet", 7: "Dimma", 8: "Lätta regnskurar",
-        9: "Regnskurar", 10: "Kraftiga regnskurar", 11: "Åskväder",
-        12: "Lätta snöbyar", 13: "Snöbyar", 14: "Kraftiga snöbyar",
-        15: "Lätt regn", 16: "Regn", 17: "Kraftigt regn", 18: "Snöfall",
-        21: "Snöfall", 24: "Snöfall", 25: "Regnskurar", 26: "Regnskurar",
-    }.get(symbol, "SMHI")
-    return temp, vind, beskrivning
-
-
 @st.cache_data(ttl=55)
 def hamta_homey_data(homey_id: str, token: str):
     resp = requests.get(
@@ -199,8 +173,6 @@ def hamta_homey_data(homey_id: str, token: str):
         "kallare": None,
         "stugan": None,
     }
-    smhi_temp = None
-    smhi_text = None
 
     namn_mapp = {
         "Temperatur i köket - Temp 3": "kok",
@@ -221,13 +193,7 @@ def hamta_homey_data(homey_id: str, token: str):
             if isinstance(temp.get("value"), (int, float)):
                 temperaturer[nyckel] = temp["value"]
 
-        if "smhi" in (dev.get("name") or "").lower():
-            temp = caps.get("measure_temperature") or {}
-            if isinstance(temp.get("value"), (int, float)):
-                smhi_temp = temp["value"]
-                smhi_text = "Homey SMHI"
-
-    return total_w, temperaturer, smhi_temp, smhi_text
+    return total_w, temperaturer
 
 
 st.title("Tolleröd")
@@ -238,30 +204,16 @@ def visa_energi():
     effekt_text = "Väntar på data"
     effekt_delta = "Homey Energy Dongle"
     temperaturer = {"kok": None, "sovrum": None, "kallare": None, "stugan": None}
-    smhi_temp = None
-    smhi_delta = "SMHI weather"
 
     if "homey_id" in st.secrets and "homey_token" in st.secrets:
         try:
-            total_w, temperaturer, homey_smhi_temp, homey_smhi_text = hamta_homey_data(
+            total_w, temperaturer = hamta_homey_data(
                 st.secrets["homey_id"], st.secrets["homey_token"]
             )
             effekt_text = f"{total_w:.0f} W"
             effekt_delta = "Uppdaterat via Homey"
-            if homey_smhi_temp is not None:
-                smhi_temp = homey_smhi_temp
-                smhi_delta = homey_smhi_text
         except Exception as exc:
             effekt_delta = f"Homey-fel: {type(exc).__name__}"
-
-    if smhi_temp is None:
-        try:
-            t_smhi, vind_smhi, beskrivning = hamta_smhi_vader()
-            if t_smhi is not None:
-                smhi_temp = t_smhi
-                smhi_delta = f"{beskrivning} · {vind_smhi:.1f} m/s" if vind_smhi is not None else beskrivning
-        except Exception:
-            smhi_delta = "Kunde inte hämta SMHI"
 
     pris_text = "Väntar på data"
     pris_delta = "Tibber"
@@ -275,15 +227,9 @@ def visa_energi():
         except Exception:
             pris_delta = "Kunde inte hämta Tibber"
 
-    col1, col2, col3, col4 = st.columns(4)
+    col1, col2 = st.columns(2)
     col1.metric("Husets effekt", effekt_text, effekt_delta)
-    col2.metric("Zaptec laddare", "Väntar på data", "Status & effekt")
-    col3.metric("Aktuellt elpris", pris_text, pris_delta)
-    col4.metric(
-        "SMHI väder",
-        f"{smhi_temp:.1f} °C" if smhi_temp is not None else "Väntar på data",
-        smhi_delta,
-    )
+    col2.metric("Aktuellt elpris", pris_text, pris_delta)
 
     st.divider()
 
