@@ -182,4 +182,39 @@ if st.query_params.get("toggle") == "1":
                 )
                 st.stop()
             st.session_state.matbord_pa = False
-        
+        st.rerun()
+    except Exception as exc:
+        st.error(f"Kunde inte ändra status: {type(exc).__name__}: {exc}")
+
+kol_knapp, kol_info = st.columns([1, 4], vertical_alignment="center")
+
+with kol_knapp:
+    img_src = _matbord_knapp_svg(ar_pa)
+    components.html(
+        f"""
+        <div style="display:flex;justify-content:flex-start;align-items:center;">
+          <button
+            type="button"
+            onclick="window.top.location.search='?toggle=1';"
+            style="
+              border:none;
+              background:transparent;
+              padding:0;
+              cursor:pointer;
+              transition:transform 0.12s ease;
+            "
+            onmouseover="this.style.transform='scale(1.04)'"
+            onmouseout="this.style.transform='scale(1.0)'"
+            title="Klicka för att växla Lampa matbord"
+          >
+            <img src="{img_src}" alt="Lampa matbord" style="width:150px;height:150px;display:block;" />
+          </button>
+        </div>
+        """,
+        height=175,
+    )
+
+with kol_info:
+    st.subheader("Lampa matbord")
+    st.write(f"Status: **{'PÅ' if ar_pa else 'AV'}**")
+    st.caption("Klicka på den runda knappen för att växla mellan på och av.")
