@@ -1,3 +1,6 @@
+from datetime import datetime
+from zoneinfo import ZoneInfo
+
 import altair as alt
 import pandas as pd
 import requests
@@ -40,6 +43,60 @@ with st.sidebar:
         st.switch_page("pages/1_2samman.py")
     if st.button("Länkar", use_container_width=True):
         st.switch_page("pages/2_lankar.py")
+
+
+@st.cache_data(ttl=300)
+def hamta_tibber_idag_pris(token: str) -> pd.DataFrame:
+    query = """
+    {
+      viewer {
+        homes {
+          currentSubscription {
+            priceInfo(resolution: QUARTER_HOURLY) {
+              today {
+                startsAt
+                total
+              }
+            }
+          }
+        }
+      }
+    }
+    """
+    resp = requests.post(
+        "https://api.tibber.com/v1-beta/gql",
+        json={"query": query},
+        headers={
+            "Authorization": f"Bearer {token}",
+            "Content-Type": "application/json",
+        },
+        timeout=10,
+    )
+    resp.raise_for_status()
+    homes = resp.json().get("data", {}).get("viewer", {}).get("homes", [])
+    for home in homes:
+        today_list = (
+            ((home.get("currentSubscription") or {}).get("priceInfo") or {}).get("today")
+            or []
+        )
+        if today_list:
+            rader = []
+            for p in today_list:
+                starts_at = p.get("startsAt")
+                total = p.get("total")
+                if starts_at and isinstance(total, (int, float)):
+                    dt = datetime.fromisoformat(starts_at).astimezone(
+                        ZoneInfo("Europe/Stockholm")
+                    )
+                    rader.append(
+                        {
+                            "Tid": dt.strftime("%H:%M"),
+                            "Pris (kr/kWh)": float(total),
+                        }
+                    )
+            if rader:
+                return pd.DataFrame(rader)
+    return pd.DataFrame(columns=["Tid", "Pris (kr/kWh)"])
 
 
 @st.cache_data(ttl=300)
@@ -121,11 +178,45 @@ def hamta_open_meteo_vecka(lat: float = 57.90, lon: float = 12.06) -> pd.DataFra
 
 
 st.title("Sammanställning")
-st.subheader("Elförbrukning & medeltemperatur senaste 7 dagarna")
 
 if "tibber_token" not in st.secrets:
     st.warning("Saknar `tibber_token` i secrets.")
     st.stop()
+
+# --- Dagens elpris per kWh (kvartspris) ---
+st.subheader("Dagens elpris per kWh (kvartspris)")
+try:
+    df_idag = hamta_tibber_idag_pris(st.secrets["tibber_token"])
+except Exception as exc:
+    st.error(f"Kunde inte hämta dagens priser från Tibber: {type(exc).__name__}")
+    df_idag = pd.DataFrame(columns=["Tid", "Pris (kr/kWh)"])
+
+if df_idag.empty:
+    st.info("Inga priser hittades för idag.")
+else:
+    pris_diagram = (
+        alt.Chart(df_idag)
+        .mark_bar(color="#e67e22")
+        .encode(
+            x=alt.X("Tid:N", title="Tid", axis=alt.Axis(labelAngle=-45, labelOverlap=True)),
+            y=alt.Y("Pris (kr/kWh):Q", title="Pris (kr/kWh)"),
+            tooltip=["Tid", alt.Tooltip("Pris (kr/kWh):Q", format=".2f")],
+        )
+        .properties(height=300)
+    )
+    st.altair_chart(pris_diagram, use_container_width=True)
+
+    min_rad = df_idag.loc[df_idag["Pris (kr/kWh)"].idxmin()]
+    max_rad = df_idag.loc[df_idag["Pris (kr/kWh)"].idxmax()]
+    p1, p2, p3 = st.columns(3)
+    p1.metric("Snitt idag", f"{df_idag['Pris (kr/kWh)'].mean():.2f} kr/kWh")
+    p2.metric("Lägst idag", f"{min_rad['Pris (kr/kWh)']:.2f} kr/kWh", f"kl {min_rad['Tid']}")
+    p3.metric("Högst idag", f"{max_rad['Pris (kr/kWh)']:.2f} kr/kWh", f"kl {max_rad['Tid']}")
+
+st.divider()
+
+# --- Veckoöversikt ---
+st.subheader("Elförbrukning & medeltemperatur senaste 7 dagarna")
 
 try:
     df_vecka = hamta_tibber_vecka(st.secrets["tibber_token"])
