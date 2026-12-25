@@ -248,14 +248,16 @@ except Exception as exc:
 
 # Beräkna Tibbers viktade snittpris först så att det kan visas i rutan högst upp
 snitt_pris_tibber = 0.0
+total_kwh_tmp = 0.0
+total_kostnad_tibber_tmp = 0.0
 if not df_vecka.empty:
     total_kwh_tmp = df_vecka["Elförbrukning (kWh)"].sum()
     total_kostnad_tibber_tmp = df_vecka["Kostnad (kr)"].dropna().sum()
     snitt_pris_tibber = (total_kostnad_tibber_tmp / total_kwh_tmp) if total_kwh_tmp > 0 else 0.0
 
-# --- Rörliga avgifter högst upp (gäller hela sidan) ---
-with st.expander("Rörliga avgifter – Kungälv Energi (inkl. moms)", expanded=True):
-    a1, a2, a3 = st.columns(3)
+# --- Rörliga och fasta avgifter högst upp ---
+with st.expander("Avgifter – Kungälv Energi (inkl. moms)", expanded=True):
+    a1, a2, a3, a4 = st.columns(4)
     eloverforing_ore = a1.number_input(
         "Elöverföring (öre/kWh)",
         min_value=0.0,
@@ -270,15 +272,37 @@ with st.expander("Rörliga avgifter – Kungälv Energi (inkl. moms)", expanded=
         step=0.01,
         format="%.2f",
     )
+    fast_avgift_ar = a3.number_input(
+        "Fast avgift (kr/år)",
+        min_value=0.0,
+        value=5153.75,
+        step=1.0,
+        format="%.2f",
+    )
     natavgift_kr_per_kwh = (eloverforing_ore + energiskatt_ore) / 100.0
     total_pris_kr_per_kwh = snitt_pris_tibber + natavgift_kr_per_kwh
-    a3.metric("Totalpris inkl. Tibber", f"{total_pris_kr_per_kwh:.2f} kr/kWh")
+    fast_avgift_manad = fast_avgift_ar / 12.0
+    a4.metric("Totalpris inkl. Tibber", f"{total_pris_kr_per_kwh:.2f} kr/kWh")
 
-# Lägg till Kungälv Energi i vecko-dataframen så att allt på sidan räknar med totalpris
+# Lägg till Kungälv Energis rörliga avgifter i vecko-dataframen
 if not df_vecka.empty:
     df_vecka = df_vecka.copy()
     df_vecka["Kostnad (kr)"] = df_vecka["Kostnad (kr)"] + (df_vecka["Elförbrukning (kWh)"] * natavgift_kr_per_kwh)
     df_vecka["Medelpris (kr/kWh)"] = df_vecka["Medelpris (kr/kWh)"] + natavgift_kr_per_kwh
+
+# --- Månadsuppskattning inkl. fast avgift ---
+st.subheader("Uppskattad månadskostnad (inkl. fast avgift)")
+m1, m2, m3 = st.columns(3)
+m1.metric("Fast avgift / månad", f"{fast_avgift_manad:.2f} kr")
+if total_kwh_tmp > 0:
+    beraknad_manads_kwh = total_kwh_tmp * (30.0 / 7.0)
+    beraknad_rorlig_manad = beraknad_manads_kwh * total_pris_kr_per_kwh
+    beraknad_total_manad = beraknad_rorlig_manad + fast_avgift_manad
+    m2.metric("Uppskattad rörlig (30 d)", f"{beraknad_rorlig_manad:.0f} kr")
+    m3.metric("Uppskattad total (30 d)", f"{beraknad_total_manad:.0f} kr")
+else:
+    m2.metric("Uppskattad rörlig (30 d)", "–")
+    m3.metric("Uppskattad total (30 d)", "–")
 
 st.subheader("Elförbrukning & medeltemperatur senaste 7 dagarna")
 
@@ -343,7 +367,7 @@ else:
         total_kostnad = df_vecka["Kostnad (kr)"].dropna().sum()
         snitt_pris_total = (total_kostnad / total_kwh) if total_kwh > 0 else 0.0
         c1.metric("Totalt senaste 7 dagarna", f"{total_kwh:.1f} kWh")
-        c2.metric("Total kostnad senaste 7 dagarna", f"{total_kostnad:.2f} kr")
+        c2.metric("Rörlig kostnad 7 dagar", f"{total_kostnad:.2f} kr")
         c3.metric("Snittpris (viktat)", f"{snitt_pris_total:.2f} kr/kWh")
     if not df_temp.empty:
         c4.metric("Snittemperatur senaste 7 dagarna", f"{df_temp['Medeltemp (°C)'].mean():.1f} °C")
@@ -393,8 +417,9 @@ else:
                 df_z["Uppskattad kostnad (kr)"] = df_z["Energi (kWh)"] * total_pris_kr_per_kwh
 
                 st.caption(
-                    f"Kostnad beräknad med Tibbers snittpris (**{snitt_pris_tibber:.2f} kr/kWh**) + "
-                    f"Kungälv Energi (**{natavgift_kr_per_kwh:.2f} kr/kWh**) = **{total_pris_kr_per_kwh:.2f} kr/kWh**"
+                    f"Rörlig laddkostnad beräknad med Tibbers snittpris (**{snitt_pris_tibber:.2f} kr/kWh**) + "
+                    f"Kungälv Energi (**{natavgift_kr_per_kwh:.2f} kr/kWh**) = **{total_pris_kr_per_kwh:.2f} kr/kWh** "
+                    f"(fast avgift {fast_avgift_manad:.2f} kr/mån visas i månadssummeringen ovan)"
                 )
 
                 kol_vecka, kol_manad = st.columns(2)
