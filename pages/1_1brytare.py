@@ -181,10 +181,7 @@ st.markdown(
     unsafe_allow_html=True,
 )
 
-kol_knapp, kol_info = st.columns([1, 4], vertical_alignment="center")
-
-with kol_knapp:
-    klickad = st.button(" ", key="matbord_rund_knapp")
+klickad = st.button(" ", key="matbord_rund_knapp")
 
 if klickad:
     try:
@@ -211,6 +208,3 @@ if klickad:
         st.rerun()
     except Exception as exc:
         st.error(f"Kunde inte ändra status: {type(exc).__name__}: {exc}")
-
-with kol_info:
-    st.subheader("Lampa matbord")
