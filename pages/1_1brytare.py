@@ -33,7 +33,7 @@ with st.sidebar:
     if st.button("Sammanställning", use_container_width=True):
         st.switch_page("pages/1_2samman.py")
     if st.button("Länkar", use_container_width=True):
-        st.switch_page("2_lankar.py")
+        st.switch_page("pages/2_lankar.py")
 
 BRYTARE = [
     {
@@ -198,6 +198,7 @@ def hamta_alla_enheter(homey_id: str, token: str) -> dict[str, dict]:
             cap_val = caps[0] if caps else "onoff"
         caps_obj = dev.get("capabilitiesObj") or {}
         dim_val = caps_obj.get("dim", {}).get("value")
+        onoff_val = caps_obj.get("onoff", {}).get("value") if "onoff" in caps else None
         if namn:
             resultat[namn] = {
                 "id": dev.get("id"),
@@ -205,6 +206,7 @@ def hamta_alla_enheter(homey_id: str, token: str) -> dict[str, dict]:
                 "capability": cap_val,
                 "has_dim": "dim" in caps,
                 "dim": dim_val,
+                "onoff": onoff_val,
             }
     return resultat
 
@@ -317,6 +319,35 @@ def tuya_get_token(access_id: str, access_secret: str, region: str) -> str:
     return data["result"]["access_token"]
 
 
+@st.cache_data(ttl=15)
+def tuya_hamta_status(
+    access_id: str,
+    access_secret: str,
+    region: str,
+    device_id: str,
+    switch_code: str = "switch_1",
+) -> bool | None:
+    token = tuya_get_token(access_id, access_secret, region)
+    path = f"/v1.0/iot-03/devices/{device_id}/status"
+    sign, t = _tuya_sign(access_id, access_secret, "GET", path, access_token=token)
+    headers = {
+        "client_id": access_id,
+        "access_token": token,
+        "sign": sign,
+        "t": t,
+        "sign_method": "HMAC-SHA256",
+    }
+    resp = requests.get(f"{_tuya_base_url(region)}{path}", headers=headers, timeout=10)
+    resp.raise_for_status()
+    data = resp.json()
+    if not data.get("success"):
+        return None
+    for item in data.get("result") or []:
+        if item.get("code") == switch_code:
+            return bool(item.get("value"))
+    return None
+
+
 def tuya_styr_enhet(
     access_id: str,
     access_secret: str,
@@ -364,10 +395,28 @@ except Exception as exc:
     st.error(f"Kunde inte hämta enheter från Homey Pro: {type(exc).__name__}: {exc}")
     st.stop()
 
-css_regler = ['[data-testid="stSidebarNav"] { display: none; }']
+# Läs in verklig status (på/av) för knapparnas färg
 for b in BRYTARE:
     state_key = f"{b['nyckel']}_pa"
     st.session_state.setdefault(state_key, False)
+    if b.get("typ") == "tuya":
+        if tuya_access_id and tuya_access_secret:
+            device_id = st.secrets.get(b["tuya_device_id_secret"], b.get("tuya_default_device_id", ""))
+            try:
+                tuya_status = tuya_hamta_status(tuya_access_id, tuya_access_secret, tuya_region, device_id)
+                if tuya_status is not None:
+                    st.session_state[state_key] = tuya_status
+            except Exception:
+                pass
+    else:
+        pa_kandidater = [b["pa_namn"], *b.get("pa_kandidater", []), b["etikett"].lower()]
+        enhet = _hitta_enhet(alla_enheter, *pa_kandidater)
+        if enhet and isinstance(enhet.get("onoff"), bool):
+            st.session_state[state_key] = enhet["onoff"]
+
+css_regler = ['[data-testid="stSidebarNav"] { display: none; }']
+for b in BRYTARE:
+    state_key = f"{b['nyckel']}_pa"
     ar_pa = st.session_state[state_key]
     knapp_bild = _knapp_data_uri(ar_pa, b["etikett"])
     btn_key = f"{b['nyckel']}_rund_knapp"
@@ -422,6 +471,7 @@ for kol, b in zip(kolumner, BRYTARE):
                     nytt_lage = not ar_pa
                     tuya_styr_enhet(tuya_access_id, tuya_access_secret, tuya_region, device_id, nytt_lage)
                     st.session_state[state_key] = nytt_lage
+                    tuya_hamta_status.clear()
                 else:
                     pa_kandidater = [b["pa_namn"], *b.get("pa_kandidater", []), b["etikett"].lower()]
                     pa_enhet = _hitta_enhet(alla_enheter, *pa_kandidater)
@@ -435,6 +485,7 @@ for kol, b in zip(kolumner, BRYTARE):
                             tryck_knapp(homey_id, homey_token, pa_enhet["id"], pa_enhet["capability"], True)
                             st.session_state[state_key] = True
                             st.session_state[dim_open_key] = True
+                            hamta_alla_enheter.clear()
                         else:
                             st.session_state[dim_open_key] = not st.session_state[dim_open_key]
                     else:
@@ -446,6 +497,7 @@ for kol, b in zip(kolumner, BRYTARE):
                                 st.stop()
                             tryck_knapp(homey_id, homey_token, pa_enhet["id"], pa_enhet["capability"], True)
                             st.session_state[state_key] = True
+                            hamta_alla_enheter.clear()
                         else:
                             av_kandidater = [b["av_namn"], *b.get("av_kandidater", [])]
                             av_enhet = _hitta_enhet(alla_enheter, *av_kandidater)
@@ -467,6 +519,7 @@ for kol, b in zip(kolumner, BRYTARE):
                                 )
                                 st.stop()
                             st.session_state[state_key] = False
+                            hamta_alla_enheter.clear()
                 st.rerun()
             except Exception as exc:
                 st.error(f"Kunde inte ändra status: {type(exc).__name__}: {exc}")
