@@ -122,6 +122,7 @@ BRYTARE = [
         "flow_av_secret": "homey_flow_sovrum_taklampan_av",
         "toggle_fallback": True,
         "har_dimmer": True,
+        "foredra_dimmer": True,
         "typ": "homey",
     },
     {
@@ -255,7 +256,7 @@ def _homey_headers(token: str) -> dict:
 
 
 @st.cache_data(ttl=15)
-def hamta_alla_enheter(homey_id: str, token: str) -> dict[str, dict]:
+def hamta_alla_enheter(homey_id: str, token: str) -> tuple[dict[str, dict], list[dict]]:
     resp = requests.get(
         f"https://{homey_id}.connect.athom.com/api/manager/devices/device",
         headers=_homey_headers(token),
@@ -265,6 +266,7 @@ def hamta_alla_enheter(homey_id: str, token: str) -> dict[str, dict]:
     data = resp.json()
     devices = list(data.values()) if isinstance(data, dict) else data
     resultat = {}
+    lista = []
     for dev in devices:
         namn = (dev.get("name") or "").strip().lower()
         caps = dev.get("capabilities") or []
@@ -277,16 +279,20 @@ def hamta_alla_enheter(homey_id: str, token: str) -> dict[str, dict]:
         caps_obj = dev.get("capabilitiesObj") or {}
         dim_val = caps_obj.get("dim", {}).get("value")
         onoff_val = caps_obj.get("onoff", {}).get("value") if "onoff" in caps else None
+        post = {
+            "id": dev.get("id"),
+            "name": dev.get("name"),
+            "name_lower": namn,
+            "zone": dev.get("zone", ""),
+            "capability": cap_val,
+            "has_dim": "dim" in caps,
+            "dim": dim_val,
+            "onoff": onoff_val,
+        }
+        lista.append(post)
         if namn:
-            resultat[namn] = {
-                "id": dev.get("id"),
-                "name": dev.get("name"),
-                "capability": cap_val,
-                "has_dim": "dim" in caps,
-                "dim": dim_val,
-                "onoff": onoff_val,
-            }
-    return resultat
+            resultat[namn] = post
+    return resultat, lista
 
 
 @st.cache_data(ttl=30)
@@ -312,18 +318,41 @@ def hamta_alla_flows(homey_id: str, token: str) -> list[dict]:
     return resultat
 
 
-def _hitta_enhet(alla_enheter: dict[str, dict], *kandidater: str) -> dict | None:
-    for namn in kandidater:
-        if namn and namn.strip().lower() in alla_enheter:
-            return alla_enheter[namn.strip().lower()]
+def _hitta_enhet(
+    alla_enheter: dict[str, dict],
+    alla_enheter_lista: list[dict],
+    brytare: dict,
+    *kandidater: str,
+) -> dict | None:
+    dev_id = brytare.get("device_id")
+    if dev_id:
+        for post in alla_enheter_lista:
+            if post.get("id") == dev_id:
+                return post
+
+    kandidater_lower = [k.strip().lower() for k in kandidater if k]
+    if brytare.get("foredra_dimmer"):
+        for post in alla_enheter_lista:
+            if post.get("name_lower") in kandidater_lower and post.get("has_dim"):
+                return post
+
+    for namn in kandidater_lower:
+        if namn in alla_enheter:
+            return alla_enheter[namn]
     return None
 
 
-def _liknande_namn(alla_enheter: dict[str, dict], sokord: str) -> list[str]:
+def _liknande_namn(alla_enheter_lista: list[dict], sokord: str) -> list[str]:
     nyckelord = [ord_ for ord_ in sokord.lower().split() if ord_ not in {"lampa", "taklampa", "på", "av"}]
     if not nyckelord:
         return []
-    return sorted(namn for namn in alla_enheter if any(ord_ in namn for ord_ in nyckelord))
+    traffar = []
+    for post in alla_enheter_lista:
+        namn = post.get("name_lower") or ""
+        if any(ord_ in namn for ord_ in nyckelord):
+            dim_tag = " [dim]" if post.get("has_dim") else ""
+            traffar.append(f"{namn}{dim_tag} ({post.get('id')})")
+    return sorted(traffar)
 
 
 def satt_capability(homey_id: str, token: str, device_id: str, capability: str, value) -> None:
@@ -468,7 +497,7 @@ tuya_access_secret = st.secrets.get("tuya_access_secret", "")
 tuya_region = st.secrets.get("tuya_region", "eu")
 
 try:
-    alla_enheter = hamta_alla_enheter(homey_id, homey_token)
+    alla_enheter, alla_enheter_lista = hamta_alla_enheter(homey_id, homey_token)
 except Exception as exc:
     st.error(f"Kunde inte hämta enheter från Homey Pro: {type(exc).__name__}: {exc}")
     st.stop()
@@ -488,7 +517,7 @@ for b in BRYTARE:
                 pass
     else:
         pa_kandidater = [b["pa_namn"], *b.get("pa_kandidater", []), b["etikett"].lower()]
-        enhet = _hitta_enhet(alla_enheter, *pa_kandidater)
+        enhet = _hitta_enhet(alla_enheter, alla_enheter_lista, b, *pa_kandidater)
         if enhet and isinstance(enhet.get("onoff"), bool):
             st.session_state[state_key] = enhet["onoff"]
 
@@ -561,11 +590,11 @@ for rum_namn, rum_brytare in rum_grupper.items():
                         tuya_hamta_status.clear()
                     else:
                         pa_kandidater = [b["pa_namn"], *b.get("pa_kandidater", []), b["etikett"].lower()]
-                        pa_enhet = _hitta_enhet(alla_enheter, *pa_kandidater)
+                        pa_enhet = _hitta_enhet(alla_enheter, alla_enheter_lista, b, *pa_kandidater)
                         if b.get("har_dimmer"):
                             if not ar_pa:
                                 if not pa_enhet or not pa_enhet.get("id"):
-                                    forslag = _liknande_namn(alla_enheter, b["pa_namn"])
+                                    forslag = _liknande_namn(alla_enheter_lista, b["pa_namn"])
                                     extra = f" Liknande i Homey: {', '.join(forslag)}." if forslag else ""
                                     st.error(f"Hittade inte '{b['pa_namn']}' i Homey Pro.{extra}")
                                     st.stop()
@@ -578,7 +607,7 @@ for rum_namn, rum_brytare in rum_grupper.items():
                         else:
                             if not ar_pa:
                                 if not pa_enhet or not pa_enhet.get("id"):
-                                    forslag = _liknande_namn(alla_enheter, b["pa_namn"])
+                                    forslag = _liknande_namn(alla_enheter_lista, b["pa_namn"])
                                     extra = f" Liknande i Homey: {', '.join(forslag)}." if forslag else ""
                                     st.error(f"Hittade inte '{b['pa_namn']}' i Homey Pro.{extra}")
                                     st.stop()
@@ -587,7 +616,7 @@ for rum_namn, rum_brytare in rum_grupper.items():
                                 hamta_alla_enheter.clear()
                             else:
                                 av_kandidater = [b["av_namn"], *b.get("av_kandidater", [])]
-                                av_enhet = _hitta_enhet(alla_enheter, *av_kandidater)
+                                av_enhet = _hitta_enhet(alla_enheter, alla_enheter_lista, b, *av_kandidater)
                                 flow_av = st.secrets.get(b["flow_av_secret"])
                                 if av_enhet and av_enhet.get("id"):
                                     av_val = False if av_enhet["capability"] == "onoff" else True
@@ -598,7 +627,7 @@ for rum_namn, rum_brytare in rum_grupper.items():
                                     av_val = False if pa_enhet["capability"] == "onoff" else True
                                     tryck_knapp(homey_id, homey_token, pa_enhet["id"], pa_enhet["capability"], av_val)
                                 else:
-                                    forslag = _liknande_namn(alla_enheter, b["av_namn"])
+                                    forslag = _liknande_namn(alla_enheter_lista, b["av_namn"])
                                     extra = f" Liknande i Homey: {', '.join(forslag)}." if forslag else ""
                                     st.warning(
                                         f"Ingen '{b['av_namn']}' hittades (testade: {', '.join(av_kandidater)}).{extra} "
@@ -613,7 +642,7 @@ for rum_namn, rum_brytare in rum_grupper.items():
 
             if b.get("har_dimmer") and st.session_state[dim_open_key]:
                 pa_kandidater = [b["pa_namn"], *b.get("pa_kandidater", []), b["etikett"].lower()]
-                dim_enhet = _hitta_enhet(alla_enheter, *pa_kandidater)
+                dim_enhet = _hitta_enhet(alla_enheter, alla_enheter_lista, b, *pa_kandidater)
                 if dim_enhet and dim_enhet.get("id"):
                     start_pct = int(round((dim_enhet.get("dim") if dim_enhet.get("dim") is not None else 1.0) * 100))
                     niva = st.slider(
@@ -641,7 +670,7 @@ for rum_namn, rum_brytare in rum_grupper.items():
                         if st.button("Släck", key=f"{b['nyckel']}_dim_off", use_container_width=True):
                             try:
                                 av_kandidater = [b["av_namn"], *b.get("av_kandidater", [])]
-                                av_enhet = _hitta_enhet(alla_enheter, *av_kandidater)
+                                av_enhet = _hitta_enhet(alla_enheter, alla_enheter_lista, b, *av_kandidater)
                                 flow_av = st.secrets.get(b["flow_av_secret"])
                                 if av_enhet and av_enhet.get("id"):
                                     av_val = False if av_enhet["capability"] == "onoff" else True
@@ -666,7 +695,16 @@ with exp_enheter:
         if st.button("Uppdatera enhetslista"):
             hamta_alla_enheter.clear()
             st.rerun()
-        st.write(sorted(alla_enheter.keys()))
+        detaljer = [
+            {
+                "name": p.get("name"),
+                "has_dim": p.get("has_dim"),
+                "onoff": p.get("onoff"),
+                "id": p.get("id"),
+            }
+            for p in sorted(alla_enheter_lista, key=lambda x: (x.get("name") or "").lower())
+        ]
+        st.dataframe(detaljer, use_container_width=True, hide_index=True)
 
 with exp_flows:
     with st.expander("Visa flows i Homey"):
