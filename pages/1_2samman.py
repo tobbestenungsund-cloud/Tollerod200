@@ -52,6 +52,7 @@ def hamta_tibber_vecka(token: str) -> pd.DataFrame:
             nodes {
               from
               consumption
+              cost
             }
           }
         }
@@ -76,11 +77,18 @@ def hamta_tibber_vecka(token: str) -> pd.DataFrame:
             for n in nodes:
                 datum = str(n.get("from", ""))[:10]
                 kwh = n.get("consumption")
+                cost = n.get("cost")
                 if datum and isinstance(kwh, (int, float)):
-                    rader.append({"Datum": datum, "Elförbrukning (kWh)": float(kwh)})
+                    rader.append(
+                        {
+                            "Datum": datum,
+                            "Elförbrukning (kWh)": float(kwh),
+                            "Kostnad (kr)": float(cost) if isinstance(cost, (int, float)) else None,
+                        }
+                    )
             if rader:
                 return pd.DataFrame(rader).sort_values("Datum").set_index("Datum")
-    return pd.DataFrame(columns=["Elförbrukning (kWh)"])
+    return pd.DataFrame(columns=["Elförbrukning (kWh)", "Kostnad (kr)"])
 
 
 @st.cache_data(ttl=1800)
@@ -119,7 +127,7 @@ try:
     df_vecka = hamta_tibber_vecka(st.secrets["tibber_token"])
 except Exception as exc:
     st.error(f"Kunde inte hämta förbrukning från Tibber: {type(exc).__name__}")
-    df_vecka = pd.DataFrame(columns=["Elförbrukning (kWh)"])
+    df_vecka = pd.DataFrame(columns=["Elförbrukning (kWh)", "Kostnad (kr)"])
 
 try:
     df_temp = hamta_open_meteo_vecka()
@@ -148,10 +156,13 @@ else:
             title="Elförbrukning (kWh)",
             axis=alt.Axis(titleColor="#e74c3c", labelColor="#e74c3c"),
         ),
-        tooltip=["Datum", alt.Tooltip("Elförbrukning (kWh):Q", format=".1f")],
+        tooltip=[
+            "Datum",
+            alt.Tooltip("Elförbrukning (kWh):Q", format=".1f"),
+            alt.Tooltip("Kostnad (kr):Q", format=".2f"),
+        ],
     )
 
-    # Zooma in temperaturskalan så att varje grads skillnad syns tydligt
     temp_serie = df_plot["Medeltemp (°C)"].dropna()
     if not temp_serie.empty:
         t_min = float(temp_serie.min()) - 1.0
@@ -178,12 +189,24 @@ else:
     diagram = alt.layer(linje_el, linje_temp).resolve_scale(y="independent").properties(height=400)
     st.altair_chart(diagram, use_container_width=True)
 
-    c1, c2 = st.columns(2)
+    c1, c2, c3 = st.columns(3)
     if not df_vecka.empty:
         c1.metric("Totalt senaste 7 dagarna", f"{df_vecka['Elförbrukning (kWh)'].sum():.1f} kWh")
+        total_kostnad = df_vecka["Kostnad (kr)"].dropna().sum()
+        c2.metric("Total kostnad senaste 7 dagarna", f"{total_kostnad:.2f} kr")
     if not df_temp.empty:
-        c2.metric("Snittemperatur senaste 7 dagarna", f"{df_temp['Medeltemp (°C)'].mean():.1f} °C")
+        c3.metric("Snittemperatur senaste 7 dagarna", f"{df_temp['Medeltemp (°C)'].mean():.1f} °C")
 
     st.divider()
     st.subheader("Veckoöversikt (tabell)")
-    st.dataframe(df_sammanslagen, use_container_width=True)
+    kolumner = ["Elförbrukning (kWh)", "Kostnad (kr)", "Medeltemp (°C)"]
+    befintliga = [k for k in kolumner if k in df_sammanslagen.columns]
+    st.dataframe(
+        df_sammanslagen[befintliga],
+        use_container_width=True,
+        column_config={
+            "Elförbrukning (kWh)": st.column_config.NumberColumn(format="%.1f kWh"),
+            "Kostnad (kr)": st.column_config.NumberColumn(format="%.2f kr"),
+            "Medeltemp (°C)": st.column_config.NumberColumn(format="%.1f °C"),
+        },
+    )
