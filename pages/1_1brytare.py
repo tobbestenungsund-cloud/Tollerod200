@@ -1,7 +1,6 @@
 import base64
 import requests
 import streamlit as st
-import streamlit.components.v1 as components
 
 st.set_page_config(page_title="Brytare – Eva o Torbjörn", layout="wide")
 
@@ -159,62 +158,40 @@ except Exception as exc:
 st.session_state.setdefault("matbord_pa", False)
 ar_pa = st.session_state.matbord_pa
 
-if st.query_params.get("toggle") == "1":
-    st.query_params.clear()
-    try:
-        if not ar_pa:
-            pa_enhet = enheter.get("pa")
-            if not pa_enhet or not pa_enhet.get("id"):
-                st.error("Hittade inte 'Lampa matbord på' i Homey Pro.")
-                st.stop()
-            tryck_knapp(homey_id, homey_token, pa_enhet["id"], pa_enhet["capability"])
-            st.session_state.matbord_pa = True
-        else:
-            av_enhet = enheter.get("av")
-            flow_av = st.secrets.get("homey_flow_matbord_av")
-            if av_enhet and av_enhet.get("id"):
-                tryck_knapp(homey_id, homey_token, av_enhet["id"], av_enhet["capability"])
-            elif flow_av:
-                trigga_flow(homey_id, homey_token, flow_av)
-            else:
-                st.warning(
-                    "Ingen 'Lampa matbord av' hittades. Lägg till den i Homey eller ange `homey_flow_matbord_av` i secrets."
-                )
-                st.stop()
-            st.session_state.matbord_pa = False
-        st.rerun()
-    except Exception as exc:
-        st.error(f"Kunde inte ändra status: {type(exc).__name__}: {exc}")
-
 kol_knapp, kol_info = st.columns([1, 4], vertical_alignment="center")
 
 with kol_knapp:
-    img_src = _matbord_knapp_svg(ar_pa)
-    components.html(
-        f"""
-        <div style="display:flex;justify-content:flex-start;align-items:center;">
-          <button
-            type="button"
-            onclick="window.top.location.search='?toggle=1';"
-            style="
-              border:none;
-              background:transparent;
-              padding:0;
-              cursor:pointer;
-              transition:transform 0.12s ease;
-            "
-            onmouseover="this.style.transform='scale(1.04)'"
-            onmouseout="this.style.transform='scale(1.0)'"
-            title="Klicka för att växla Lampa matbord"
-          >
-            <img src="{img_src}" alt="Lampa matbord" style="width:150px;height:150px;display:block;" />
-          </button>
-        </div>
-        """,
-        height=175,
-    )
+    st.image(_matbord_knapp_svg(ar_pa), width=150)
+    knapp_text = "Slå AV" if ar_pa else "Sätt PÅ"
+    if st.button(knapp_text, key="toggle_matbord", use_container_width=True):
+        try:
+            if not ar_pa:
+                pa_enhet = enheter.get("pa")
+                if not pa_enhet or not pa_enhet.get("id"):
+                    st.error("Hittade inte 'Lampa matbord på' i Homey Pro.")
+                    st.stop()
+                tryck_knapp(homey_id, homey_token, pa_enhet["id"], pa_enhet["capability"])
+                st.session_state.matbord_pa = True
+                st.toast("Lampa matbord: PÅ")
+            else:
+                av_enhet = enheter.get("av")
+                flow_av = st.secrets.get("homey_flow_matbord_av")
+                if av_enhet and av_enhet.get("id"):
+                    tryck_knapp(homey_id, homey_token, av_enhet["id"], av_enhet["capability"])
+                elif flow_av:
+                    trigga_flow(homey_id, homey_token, flow_av)
+                else:
+                    st.warning(
+                        "Ingen 'Lampa matbord av' hittades. Lägg till den i Homey eller ange `homey_flow_matbord_av` i secrets."
+                    )
+                    st.stop()
+                st.session_state.matbord_pa = False
+                st.toast("Lampa matbord: AV")
+            st.rerun()
+        except Exception as exc:
+            st.error(f"Kunde inte ändra status: {type(exc).__name__}: {exc}")
 
 with kol_info:
     st.subheader("Lampa matbord")
     st.write(f"Status: **{'PÅ' if ar_pa else 'AV'}**")
-    st.caption("Klicka på den runda knappen för att växla mellan på och av.")
+    st.caption("Använd knappen under ikonen för att växla mellan på och av.")
