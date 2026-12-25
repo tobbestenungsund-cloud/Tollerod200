@@ -1,6 +1,7 @@
 import base64
 import requests
 import streamlit as st
+import streamlit.components.v1 as components
 
 st.set_page_config(page_title="Brytare – Eva o Torbjörn", layout="wide")
 
@@ -41,15 +42,54 @@ with st.sidebar:
         st.switch_page("2_lankar.py")
 
 
-def _lampa_bild_data_uri(ar_pa: bool) -> str:
-    farg = "#f5b700" if ar_pa else "#9aa0a6"
-    glod = "#fff3b0" if ar_pa else "#e8eaed"
+def _matbord_knapp_svg(ar_pa: bool) -> str:
+    if ar_pa:
+        ring_grad_start = "#f2d06b"
+        ring_grad_end = "#b58918"
+        bg_start = "#f5c431"
+        bg_end = "#c98a00"
+        lampa_fyll = "#fffbe6"
+        glod_fyll = "#ffd000"
+        stralar = """
+          <line x1="100" y1="24" x2="100" y2="42" stroke="#ffffff" stroke-width="5" stroke-linecap="round"/>
+          <line x1="48" y1="44" x2="61" y2="57" stroke="#ffffff" stroke-width="5" stroke-linecap="round"/>
+          <line x1="152" y1="44" x2="139" y2="57" stroke="#ffffff" stroke-width="5" stroke-linecap="round"/>
+          <line x1="34" y1="92" x2="52" y2="92" stroke="#ffffff" stroke-width="5" stroke-linecap="round"/>
+          <line x1="148" y1="92" x2="166" y2="92" stroke="#ffffff" stroke-width="5" stroke-linecap="round"/>
+        """
+        etikett = "PÅ"
+    else:
+        ring_grad_start = "#d4d7dd"
+        ring_grad_end = "#7b818c"
+        bg_start = "#3a559f"
+        bg_end = "#23366e"
+        lampa_fyll = "#eef2ff"
+        glod_fyll = "#9aa7c7"
+        stralar = ""
+        etikett = "AV"
+
     svg = f"""
-    <svg xmlns="http://www.w3.org/2000/svg" width="96" height="96" viewBox="0 0 96 96">
-      <circle cx="48" cy="40" r="24" fill="{glod}" stroke="{farg}" stroke-width="4"/>
-      <path d="M38 56 L58 56 L54 68 L42 68 Z" fill="#5f6368"/>
-      <rect x="43" y="71" width="10" height="5" rx="2" fill="#3c4043"/>
-      <circle cx="48" cy="40" r="9" fill="{farg}"/>
+    <svg xmlns="http://www.w3.org/2000/svg" width="180" height="180" viewBox="0 0 200 200">
+      <defs>
+        <linearGradient id="ringGrad" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0%" stop-color="{ring_grad_start}"/>
+          <stop offset="100%" stop-color="{ring_grad_end}"/>
+        </linearGradient>
+        <radialGradient id="faceGrad" cx="35%" cy="30%" r="70%">
+          <stop offset="0%" stop-color="{bg_start}"/>
+          <stop offset="100%" stop-color="{bg_end}"/>
+        </radialGradient>
+      </defs>
+      <circle cx="100" cy="100" r="94" fill="url(#ringGrad)" stroke="#555" stroke-width="2"/>
+      <circle cx="100" cy="100" r="82" fill="url(#faceGrad)" stroke="#1b264f" stroke-width="3"/>
+      {stralar}
+      <path d="M76 96 C76 74, 124 74, 124 96 C124 111, 114 118, 112 128 L88 128 C86 118, 76 111, 76 96 Z"
+            fill="{lampa_fyll}" stroke="#1b264f" stroke-width="3.5" stroke-linejoin="round"/>
+      <circle cx="100" cy="99" r="10" fill="{glod_fyll}"/>
+      <rect x="88" y="132" width="24" height="8" rx="3" fill="#dfe3ea" stroke="#1b264f" stroke-width="2.5"/>
+      <rect x="92" y="142" width="16" height="6" rx="2" fill="#9aa0a6"/>
+      <text x="100" y="172" text-anchor="middle" font-family="sans-serif"
+            font-size="18" font-weight="700" fill="#ffffff">{etikett}</text>
     </svg>
     """.strip()
     b64 = base64.b64encode(svg.encode("utf-8")).decode("ascii")
@@ -119,35 +159,27 @@ except Exception as exc:
 st.session_state.setdefault("matbord_pa", False)
 ar_pa = st.session_state.matbord_pa
 
-kol_knapp, kol_info = st.columns([1, 4], vertical_alignment="center")
-
-with kol_knapp:
-    st.image(_lampa_bild_data_uri(ar_pa), width=84)
-    knapp_text = "Slå AV" if ar_pa else "Sätt PÅ"
-    if st.button(knapp_text, key="toggle_matbord", use_container_width=True):
-        try:
-            if not ar_pa:
-                pa_enhet = enheter.get("pa")
-                if not pa_enhet or not pa_enhet.get("id"):
-                    st.error("Hittade inte 'Lampa matbord på' i Homey Pro.")
-                    st.stop()
-                tryck_knapp(homey_id, homey_token, pa_enhet["id"], pa_enhet["capability"])
-                st.session_state.matbord_pa = True
+if st.query_params.get("toggle") == "1":
+    st.query_params.clear()
+    try:
+        if not ar_pa:
+            pa_enhet = enheter.get("pa")
+            if not pa_enhet or not pa_enhet.get("id"):
+                st.error("Hittade inte 'Lampa matbord på' i Homey Pro.")
+                st.stop()
+            tryck_knapp(homey_id, homey_token, pa_enhet["id"], pa_enhet["capability"])
+            st.session_state.matbord_pa = True
+        else:
+            av_enhet = enheter.get("av")
+            flow_av = st.secrets.get("homey_flow_matbord_av")
+            if av_enhet and av_enhet.get("id"):
+                tryck_knapp(homey_id, homey_token, av_enhet["id"], av_enhet["capability"])
+            elif flow_av:
+                trigga_flow(homey_id, homey_token, flow_av)
             else:
-                av_enhet = enheter.get("av")
-                flow_av = st.secrets.get("homey_flow_matbord_av")
-                if av_enhet and av_enhet.get("id"):
-                    tryck_knapp(homey_id, homey_token, av_enhet["id"], av_enhet["capability"])
-                elif flow_av:
-                    trigga_flow(homey_id, homey_token, flow_av)
-                else:
-                    st.warning("Ingen 'Lampa matbord av' hittades. Lägg till den i Homey eller ange `homey_flow_matbord_av` i secrets.")
-                    st.stop()
-                st.session_state.matbord_pa = False
-            st.rerun()
-        except Exception as exc:
-            st.error(f"Kunde inte ändra status: {type(exc).__name__}: {exc}")
-
-with kol_info:
-    st.subheader("Matbord")
-    st.write(f"Status: **{'PÅ' if ar_pa else 'AV'}**")
+                st.warning(
+                    "Ingen 'Lampa matbord av' hittades. Lägg till den i Homey eller ange `homey_flow_matbord_av` i secrets."
+                )
+                st.stop()
+            st.session_state.matbord_pa = False
+        
