@@ -1,4 +1,8 @@
+import hashlib
+import hmac
+import json
 import math
+import time
 import requests
 import streamlit as st
 
@@ -224,6 +228,56 @@ def hamta_homey_data(homey_id: str, token: str):
     return total_w, temperaturer, smhi_temp, smhi_text
 
 
+def _tuya_sign(access_id, secret, method, path, body="", token=""):
+    t = str(int(time.time() * 1000))
+    content_hash = hashlib.sha256(body.encode("utf-8")).hexdigest()
+    string_to_sign = f"{method}\n{content_hash}\n\n{path}"
+    payload = access_id + token + t + string_to_sign
+    sign = hmac.new(secret.encode("utf-8"), payload.encode("utf-8"), hashlib.sha256).hexdigest().upper()
+    return t, sign
+
+
+def hamta_tuya_token():
+    aid = st.secrets["tuya_access_id"]
+    sec = st.secrets["tuya_access_secret"]
+    ep = st.secrets["tuya_endpoint"].rstrip("/")
+    path = "/v1.0/token?grant_type=1"
+    t, sign = _tuya_sign(aid, sec, "GET", path)
+    r = requests.get(
+        ep + path,
+        headers={"client_id": aid, "sign": sign, "t": t, "sign_method": "HMAC-SHA256"},
+        timeout=10,
+    )
+    r.raise_for_status()
+    return r.json()["result"]["access_token"]
+
+
+def styr_tuya_enhet(paa: bool):
+    aid = st.secrets["tuya_access_id"]
+    sec = st.secrets["tuya_access_secret"]
+    ep = st.secrets["tuya_endpoint"].rstrip("/")
+    did = st.secrets["tuya_device_id"]
+    token = hamta_tuya_token()
+    path = f"/v1.0/iot-03/devices/{did}/commands"
+    body = json.dumps({"commands": [{"code": "switch_1", "value": paa}]})
+    t, sign = _tuya_sign(aid, sec, "POST", path, body, token)
+    r = requests.post(
+        ep + path,
+        data=body,
+        headers={
+            "client_id": aid,
+            "access_token": token,
+            "sign": sign,
+            "t": t,
+            "sign_method": "HMAC-SHA256",
+            "Content-Type": "application/json",
+        },
+        timeout=10,
+    )
+    r.raise_for_status()
+    return r.json()
+
+
 st.caption("Eva o Torbjörn")
 st.title("Tolleröd – Energi & Laddning")
 st.write("Välkomna till vår hemsida! Grunden är igång för Homey Pro, Homey Energy Dongle, Zaptec och Tibber.")
@@ -299,3 +353,21 @@ def visa_energi():
 
 
 visa_energi()
+
+st.divider()
+st.subheader("Tuya – inne tollerod")
+b1, b2 = st.columns(2)
+with b1:
+    if st.button("Slå PÅ", use_container_width=True):
+        try:
+            res = styr_tuya_enhet(True)
+            st.success(f"Skickat PÅ: {res.get('success')}")
+        except Exception as e:
+            st.error(f"Fel: {e}")
+with b2:
+    if st.button("Slå AV", use_container_width=True):
+        try:
+            res = styr_tuya_enhet(False)
+            st.success(f"Skickat AV: {res.get('success')}")
+        except Exception as e:
+            st.error(f"Fel: {e}")
