@@ -41,6 +41,7 @@ BRYTARE = [
         "av_kandidater": ["lampa matbord av", "matbord av"],
         "flow_av_secret": "homey_flow_matbord_av",
         "toggle_fallback": False,
+        "har_dimmer": False,
     },
     {
         "nyckel": "diskbank",
@@ -51,6 +52,7 @@ BRYTARE = [
         "av_kandidater": ["lampa diskbänk av", "diskbänk av", "diskbank av"],
         "flow_av_secret": "homey_flow_diskbank_av",
         "toggle_fallback": True,
+        "har_dimmer": False,
     },
     {
         "nyckel": "spis",
@@ -61,6 +63,7 @@ BRYTARE = [
         "av_kandidater": ["lampa spis av", "spis av"],
         "flow_av_secret": "homey_flow_spis_av",
         "toggle_fallback": True,
+        "har_dimmer": False,
     },
     {
         "nyckel": "taklampa_vardagsrum",
@@ -80,7 +83,8 @@ BRYTARE = [
             "vardagsrum av",
         ],
         "flow_av_secret": "homey_flow_taklampa_vardagsrum_av",
-        "toggle_fallback": False,
+        "toggle_fallback": True,
+        "har_dimmer": True,
     },
 ]
 
@@ -163,11 +167,15 @@ def hamta_alla_enheter(homey_id: str, token: str) -> dict[str, dict]:
             cap_val = "button.command_0"
         else:
             cap_val = caps[0] if caps else "onoff"
+        caps_obj = dev.get("capabilitiesObj") or {}
+        dim_val = caps_obj.get("dim", {}).get("value")
         if namn:
             resultat[namn] = {
                 "id": dev.get("id"),
                 "name": dev.get("name"),
                 "capability": cap_val,
+                "has_dim": "dim" in caps,
+                "dim": dim_val,
             }
     return resultat
 
@@ -186,7 +194,7 @@ def _liknande_namn(alla_enheter: dict[str, dict], sokord: str) -> list[str]:
     return sorted(namn for namn in alla_enheter if any(ord_ in namn for ord_ in nyckelord))
 
 
-def tryck_knapp(homey_id: str, token: str, device_id: str, capability: str, value: bool = True) -> None:
+def satt_capability(homey_id: str, token: str, device_id: str, capability: str, value) -> None:
     resp = requests.put(
         f"https://{homey_id}.connect.athom.com/api/manager/devices/device/{device_id}/capability/{capability}",
         headers={**_homey_headers(token), "Content-Type": "application/json"},
@@ -194,6 +202,10 @@ def tryck_knapp(homey_id: str, token: str, device_id: str, capability: str, valu
         timeout=10,
     )
     resp.raise_for_status()
+
+
+def tryck_knapp(homey_id: str, token: str, device_id: str, capability: str, value: bool = True) -> None:
+    satt_capability(homey_id, token, device_id, capability, value)
 
 
 def trigga_flow(homey_id: str, token: str, flow_id: str) -> None:
@@ -302,6 +314,31 @@ for kol, b in zip(kolumner, BRYTARE):
                 st.rerun()
             except Exception as exc:
                 st.error(f"Kunde inte ändra status: {type(exc).__name__}: {exc}")
+
+        if b.get("har_dimmer"):
+            pa_kandidater = [b["pa_namn"], *b.get("pa_kandidater", []), b["etikett"].lower()]
+            dim_enhet = _hitta_enhet(alla_enheter, *pa_kandidater)
+            if dim_enhet and dim_enhet.get("id"):
+                start_pct = int(round((dim_enhet.get("dim") if dim_enhet.get("dim") is not None else 1.0) * 100))
+                with st.popover(f"Dimmer ({start_pct}%)", use_container_width=True):
+                    niva = st.slider(
+                        "Ljusstyrka",
+                        min_value=0,
+                        max_value=100,
+                        value=start_pct,
+                        key=f"{b['nyckel']}_dim_slider",
+                    )
+                    if st.button("Sätt nivå", key=f"{b['nyckel']}_dim_apply", use_container_width=True):
+                        try:
+                            if dim_enhet["capability"] == "onoff":
+                                satt_capability(homey_id, homey_token, dim_enhet["id"], "onoff", niva > 0)
+                            if dim_enhet.get("has_dim"):
+                                satt_capability(homey_id, homey_token, dim_enhet["id"], "dim", niva / 100.0)
+                            st.session_state[state_key] = niva > 0
+                            hamta_alla_enheter.clear()
+                            st.rerun()
+                        except Exception as exc:
+                            st.error(f"Kunde inte ändra dimmer: {type(exc).__name__}: {exc}")
 
 with st.expander("Visa enhetsnamn i Homey"):
     if st.button("Uppdatera enhetslista"):
