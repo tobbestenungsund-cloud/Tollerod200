@@ -119,40 +119,35 @@ except Exception as exc:
 st.session_state.setdefault("matbord_pa", False)
 ar_pa = st.session_state.matbord_pa
 
-kol_pa, kol_av, kol_status = st.columns([1, 1, 3], vertical_alignment="center")
+kol_knapp, kol_info = st.columns([1, 4], vertical_alignment="center")
 
-with kol_pa:
-    st.image(_lampa_bild_data_uri(True), width=84)
-    if st.button("Sätt PÅ", key="btn_matbord_pa", use_container_width=True):
-        pa_enhet = enheter.get("pa")
-        if not pa_enhet or not pa_enhet.get("id"):
-            st.error("Hittade inte 'Lampa matbord på' i Homey Pro.")
-        else:
-            try:
+with kol_knapp:
+    st.image(_lampa_bild_data_uri(ar_pa), width=84)
+    knapp_text = "Slå AV" if ar_pa else "Sätt PÅ"
+    if st.button(knapp_text, key="toggle_matbord", use_container_width=True):
+        try:
+            if not ar_pa:
+                pa_enhet = enheter.get("pa")
+                if not pa_enhet or not pa_enhet.get("id"):
+                    st.error("Hittade inte 'Lampa matbord på' i Homey Pro.")
+                    st.stop()
                 tryck_knapp(homey_id, homey_token, pa_enhet["id"], pa_enhet["capability"])
                 st.session_state.matbord_pa = True
-                st.rerun()
-            except Exception as exc:
-                st.error(f"Kunde inte slå på: {type(exc).__name__}: {exc}")
-
-with kol_av:
-    st.image(_lampa_bild_data_uri(False), width=84)
-    if st.button("Slå AV", key="btn_matbord_av", use_container_width=True):
-        av_enhet = enheter.get("av")
-        flow_av = st.secrets.get("homey_flow_matbord_av")
-        try:
-            if av_enhet and av_enhet.get("id"):
-                tryck_knapp(homey_id, homey_token, av_enhet["id"], av_enhet["capability"])
-            elif flow_av:
-                trigga_flow(homey_id, homey_token, flow_av)
             else:
-                st.warning("Ingen 'Lampa matbord av' hittades. Lägg till den i Homey eller ange `homey_flow_matbord_av` i secrets.")
-                st.stop()
-            st.session_state.matbord_pa = False
+                av_enhet = enheter.get("av")
+                flow_av = st.secrets.get("homey_flow_matbord_av")
+                if av_enhet and av_enhet.get("id"):
+                    tryck_knapp(homey_id, homey_token, av_enhet["id"], av_enhet["capability"])
+                elif flow_av:
+                    trigga_flow(homey_id, homey_token, flow_av)
+                else:
+                    st.warning("Ingen 'Lampa matbord av' hittades. Lägg till den i Homey eller ange `homey_flow_matbord_av` i secrets.")
+                    st.stop()
+                st.session_state.matbord_pa = False
             st.rerun()
         except Exception as exc:
-            st.error(f"Kunde inte slå av: {type(exc).__name__}: {exc}")
+            st.error(f"Kunde inte ändra status: {type(exc).__name__}: {exc}")
 
-with kol_status:
+with kol_info:
     st.subheader("Matbord")
-    st.write(f"Senaste läge: **{'PÅ' if ar_pa else 'AV'}**")
+    st.write(f"Status: **{'PÅ' if ar_pa else 'AV'}**")
