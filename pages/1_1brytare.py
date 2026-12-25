@@ -274,6 +274,8 @@ kolumner = st.columns(len(BRYTARE))
 
 for kol, b in zip(kolumner, BRYTARE):
     state_key = f"{b['nyckel']}_pa"
+    dim_open_key = f"{b['nyckel']}_dim_oppen"
+    st.session_state.setdefault(dim_open_key, False)
     ar_pa = st.session_state[state_key]
     btn_key = f"{b['nyckel']}_rund_knapp"
 
@@ -282,63 +284,97 @@ for kol, b in zip(kolumner, BRYTARE):
             try:
                 pa_kandidater = [b["pa_namn"], *b.get("pa_kandidater", []), b["etikett"].lower()]
                 pa_enhet = _hitta_enhet(alla_enheter, *pa_kandidater)
-                if not ar_pa:
-                    if not pa_enhet or not pa_enhet.get("id"):
-                        forslag = _liknande_namn(alla_enheter, b["pa_namn"])
-                        extra = f" Liknande i Homey: {', '.join(forslag)}." if forslag else ""
-                        st.error(f"Hittade inte '{b['pa_namn']}' i Homey Pro.{extra}")
-                        st.stop()
-                    tryck_knapp(homey_id, homey_token, pa_enhet["id"], pa_enhet["capability"], True)
-                    st.session_state[state_key] = True
-                else:
-                    av_kandidater = [b["av_namn"], *b.get("av_kandidater", [])]
-                    av_enhet = _hitta_enhet(alla_enheter, *av_kandidater)
-                    flow_av = st.secrets.get(b["flow_av_secret"])
-                    if av_enhet and av_enhet.get("id"):
-                        av_val = False if av_enhet["capability"] == "onoff" else True
-                        tryck_knapp(homey_id, homey_token, av_enhet["id"], av_enhet["capability"], av_val)
-                    elif flow_av:
-                        trigga_flow(homey_id, homey_token, flow_av)
-                    elif b.get("toggle_fallback") and pa_enhet and pa_enhet.get("id"):
-                        av_val = False if pa_enhet["capability"] == "onoff" else True
-                        tryck_knapp(homey_id, homey_token, pa_enhet["id"], pa_enhet["capability"], av_val)
+                if b.get("har_dimmer"):
+                    if not ar_pa:
+                        if not pa_enhet or not pa_enhet.get("id"):
+                            forslag = _liknande_namn(alla_enheter, b["pa_namn"])
+                            extra = f" Liknande i Homey: {', '.join(forslag)}." if forslag else ""
+                            st.error(f"Hittade inte '{b['pa_namn']}' i Homey Pro.{extra}")
+                            st.stop()
+                        tryck_knapp(homey_id, homey_token, pa_enhet["id"], pa_enhet["capability"], True)
+                        st.session_state[state_key] = True
+                        st.session_state[dim_open_key] = True
                     else:
-                        forslag = _liknande_namn(alla_enheter, b["av_namn"])
-                        extra = f" Liknande i Homey: {', '.join(forslag)}." if forslag else ""
-                        st.warning(
-                            f"Ingen '{b['av_namn']}' hittades (testade: {', '.join(av_kandidater)}).{extra} "
-                            f"Lägg till den i Homey eller ange `{b['flow_av_secret']}` i secrets."
-                        )
-                        st.stop()
-                    st.session_state[state_key] = False
+                        st.session_state[dim_open_key] = not st.session_state[dim_open_key]
+                else:
+                    if not ar_pa:
+                        if not pa_enhet or not pa_enhet.get("id"):
+                            forslag = _liknande_namn(alla_enheter, b["pa_namn"])
+                            extra = f" Liknande i Homey: {', '.join(forslag)}." if forslag else ""
+                            st.error(f"Hittade inte '{b['pa_namn']}' i Homey Pro.{extra}")
+                            st.stop()
+                        tryck_knapp(homey_id, homey_token, pa_enhet["id"], pa_enhet["capability"], True)
+                        st.session_state[state_key] = True
+                    else:
+                        av_kandidater = [b["av_namn"], *b.get("av_kandidater", [])]
+                        av_enhet = _hitta_enhet(alla_enheter, *av_kandidater)
+                        flow_av = st.secrets.get(b["flow_av_secret"])
+                        if av_enhet and av_enhet.get("id"):
+                            av_val = False if av_enhet["capability"] == "onoff" else True
+                            tryck_knapp(homey_id, homey_token, av_enhet["id"], av_enhet["capability"], av_val)
+                        elif flow_av:
+                            trigga_flow(homey_id, homey_token, flow_av)
+                        elif b.get("toggle_fallback") and pa_enhet and pa_enhet.get("id"):
+                            av_val = False if pa_enhet["capability"] == "onoff" else True
+                            tryck_knapp(homey_id, homey_token, pa_enhet["id"], pa_enhet["capability"], av_val)
+                        else:
+                            forslag = _liknande_namn(alla_enheter, b["av_namn"])
+                            extra = f" Liknande i Homey: {', '.join(forslag)}." if forslag else ""
+                            st.warning(
+                                f"Ingen '{b['av_namn']}' hittades (testade: {', '.join(av_kandidater)}).{extra} "
+                                f"Lägg till den i Homey eller ange `{b['flow_av_secret']}` i secrets."
+                            )
+                            st.stop()
+                        st.session_state[state_key] = False
                 st.rerun()
             except Exception as exc:
                 st.error(f"Kunde inte ändra status: {type(exc).__name__}: {exc}")
 
-        if b.get("har_dimmer"):
+        if b.get("har_dimmer") and st.session_state[dim_open_key]:
             pa_kandidater = [b["pa_namn"], *b.get("pa_kandidater", []), b["etikett"].lower()]
             dim_enhet = _hitta_enhet(alla_enheter, *pa_kandidater)
             if dim_enhet and dim_enhet.get("id"):
                 start_pct = int(round((dim_enhet.get("dim") if dim_enhet.get("dim") is not None else 1.0) * 100))
-                with st.popover(f"Dimmer ({start_pct}%)", use_container_width=True):
-                    niva = st.slider(
-                        "Ljusstyrka",
-                        min_value=0,
-                        max_value=100,
-                        value=start_pct,
-                        key=f"{b['nyckel']}_dim_slider",
-                    )
-                    if st.button("Sätt nivå", key=f"{b['nyckel']}_dim_apply", use_container_width=True):
+                niva = st.slider(
+                    "Ljusstyrka",
+                    min_value=0,
+                    max_value=100,
+                    value=start_pct,
+                    key=f"{b['nyckel']}_dim_slider",
+                )
+                c1, c2 = st.columns(2)
+                with c1:
+                    if st.button("Sätt", key=f"{b['nyckel']}_dim_apply", use_container_width=True):
                         try:
                             if dim_enhet["capability"] == "onoff":
                                 satt_capability(homey_id, homey_token, dim_enhet["id"], "onoff", niva > 0)
                             if dim_enhet.get("has_dim"):
                                 satt_capability(homey_id, homey_token, dim_enhet["id"], "dim", niva / 100.0)
                             st.session_state[state_key] = niva > 0
+                            st.session_state[dim_open_key] = False
                             hamta_alla_enheter.clear()
                             st.rerun()
                         except Exception as exc:
                             st.error(f"Kunde inte ändra dimmer: {type(exc).__name__}: {exc}")
+                with c2:
+                    if st.button("Släck", key=f"{b['nyckel']}_dim_off", use_container_width=True):
+                        try:
+                            av_kandidater = [b["av_namn"], *b.get("av_kandidater", [])]
+                            av_enhet = _hitta_enhet(alla_enheter, *av_kandidater)
+                            flow_av = st.secrets.get(b["flow_av_secret"])
+                            if av_enhet and av_enhet.get("id"):
+                                av_val = False if av_enhet["capability"] == "onoff" else True
+                                tryck_knapp(homey_id, homey_token, av_enhet["id"], av_enhet["capability"], av_val)
+                            elif flow_av:
+                                trigga_flow(homey_id, homey_token, flow_av)
+                            else:
+                                satt_capability(homey_id, homey_token, dim_enhet["id"], "onoff", False)
+                            st.session_state[state_key] = False
+                            st.session_state[dim_open_key] = False
+                            hamta_alla_enheter.clear()
+                            st.rerun()
+                        except Exception as exc:
+                            st.error(f"Kunde inte släcka: {type(exc).__name__}: {exc}")
 
 with st.expander("Visa enhetsnamn i Homey"):
     if st.button("Uppdatera enhetslista"):
