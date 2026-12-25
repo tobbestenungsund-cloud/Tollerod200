@@ -31,7 +31,6 @@ with st.sidebar:
     if st.button("Länkar", use_container_width=True):
         st.switch_page("2_lankar.py")
 
-# Lista över dina knappar – lätt att fylla på med fler framöver!
 BRYTARE = [
     {
         "nyckel": "matbord",
@@ -164,7 +163,6 @@ except Exception as exc:
     st.error(f"Kunde inte hämta enheter från Homey Pro: {type(exc).__name__}: {exc}")
     st.stop()
 
-# Bygg CSS för alla knappar i listan
 css_regler = ['[data-testid="stSidebarNav"] { display: none; }']
 for b in BRYTARE:
     state_key = f"{b['nyckel']}_pa"
@@ -236,3 +234,6 @@ for kol, b in zip(kolumner, BRYTARE):
                 st.rerun()
             except Exception as exc:
                 st.error(f"Kunde inte ändra status: {type(exc).__name__}: {exc}")
+
+with st.expander("Visa enhetsnamn i Homey"):
+    st.write(sorted(alla_enheter.keys()))
