@@ -31,8 +31,26 @@ with st.sidebar:
     if st.button("Länkar", use_container_width=True):
         st.switch_page("2_lankar.py")
 
+# Lista över dina knappar – lätt att fylla på med fler framöver!
+BRYTARE = [
+    {
+        "nyckel": "matbord",
+        "etikett": "Matbord",
+        "pa_namn": "lampa matbord på",
+        "av_namn": "lampa matbord av",
+        "flow_av_secret": "homey_flow_matbord_av",
+    },
+    {
+        "nyckel": "diskbank",
+        "etikett": "Diskbänk",
+        "pa_namn": "lampa diskbänk på",
+        "av_namn": "lampa diskbänk av",
+        "flow_av_secret": "homey_flow_diskbank_av",
+    },
+]
 
-def _matbord_knapp_data_uri(ar_pa: bool) -> str:
+
+def _knapp_data_uri(ar_pa: bool, etikett: str) -> str:
     if ar_pa:
         ring_grad_start = "#f2d06b"
         ring_grad_end = "#b58918"
@@ -77,7 +95,7 @@ def _matbord_knapp_data_uri(ar_pa: bool) -> str:
       <rect x="88" y="120" width="24" height="8" rx="3" fill="#dfe3ea" stroke="#1b264f" stroke-width="2.5"/>
       <rect x="92" y="130" width="16" height="6" rx="2" fill="#9aa0a6"/>
       <text x="100" y="160" text-anchor="middle" font-family="sans-serif"
-            font-size="20" font-weight="700" fill="#ffffff">Matbord</text>
+            font-size="20" font-weight="700" fill="#ffffff">{etikett}</text>
     </svg>
     """.strip()
     b64 = base64.b64encode(svg.encode("utf-8")).decode("ascii")
@@ -89,7 +107,7 @@ def _homey_headers(token: str) -> dict:
 
 
 @st.cache_data(ttl=15)
-def hamta_matbord_enheter(homey_id: str, token: str) -> dict[str, dict]:
+def hamta_alla_enheter(homey_id: str, token: str) -> dict[str, dict]:
     resp = requests.get(
         f"https://{homey_id}.connect.athom.com/api/manager/devices/device",
         headers=_homey_headers(token),
@@ -103,10 +121,12 @@ def hamta_matbord_enheter(homey_id: str, token: str) -> dict[str, dict]:
         namn = (dev.get("name") or "").strip().lower()
         caps = dev.get("capabilities") or []
         cap_val = "button.command_0" if "button.command_0" in caps else (caps[0] if caps else "onoff")
-        if namn == "lampa matbord på":
-            resultat["pa"] = {"id": dev.get("id"), "name": dev.get("name"), "capability": cap_val}
-        elif namn == "lampa matbord av":
-            resultat["av"] = {"id": dev.get("id"), "name": dev.get("name"), "capability": cap_val}
+        if namn:
+            resultat[namn] = {
+                "id": dev.get("id"),
+                "name": dev.get("name"),
+                "capability": cap_val,
+            }
     return resultat
 
 
@@ -139,72 +159,80 @@ homey_id = st.secrets["homey_id"]
 homey_token = st.secrets["homey_token"]
 
 try:
-    enheter = hamta_matbord_enheter(homey_id, homey_token)
+    alla_enheter = hamta_alla_enheter(homey_id, homey_token)
 except Exception as exc:
     st.error(f"Kunde inte hämta enheter från Homey Pro: {type(exc).__name__}: {exc}")
     st.stop()
 
-st.session_state.setdefault("matbord_pa", False)
-ar_pa = st.session_state.matbord_pa
-knapp_bild = _matbord_knapp_data_uri(ar_pa)
+# Bygg CSS för alla knappar i listan
+css_regler = ['[data-testid="stSidebarNav"] { display: none; }']
+for b in BRYTARE:
+    state_key = f"{b['nyckel']}_pa"
+    st.session_state.setdefault(state_key, False)
+    ar_pa = st.session_state[state_key]
+    knapp_bild = _knapp_data_uri(ar_pa, b["etikett"])
+    btn_key = f"{b['nyckel']}_rund_knapp"
+    css_regler.append(
+        f"""
+        .st-key-{btn_key} button {{
+            width: 170px !important;
+            height: 170px !important;
+            min-height: 170px !important;
+            border-radius: 50% !important;
+            padding: 0 !important;
+            border: none !important;
+            background-color: transparent !important;
+            background-image: url("{knapp_bild}") !important;
+            background-size: cover !important;
+            background-position: center !important;
+            box-shadow: 0 6px 16px rgba(0, 0, 0, 0.2) !important;
+            color: transparent !important;
+            transition: transform 0.12s ease !important;
+        }}
+        .st-key-{btn_key} button:hover {{
+            transform: scale(1.04) !important;
+        }}
+        .st-key-{btn_key} button:active {{
+            transform: scale(0.96) !important;
+        }}
+        .st-key-{btn_key} button * {{
+            color: transparent !important;
+        }}
+        """
+    )
 
-st.markdown(
-    f"""
-    <style>
-    [data-testid="stSidebarNav"] {{ display: none; }}
-    .st-key-matbord_rund_knapp button {{
-        width: 170px !important;
-        height: 170px !important;
-        min-height: 170px !important;
-        border-radius: 50% !important;
-        padding: 0 !important;
-        border: none !important;
-        background-color: transparent !important;
-        background-image: url("{knapp_bild}") !important;
-        background-size: cover !important;
-        background-position: center !important;
-        box-shadow: 0 6px 16px rgba(0, 0, 0, 0.2) !important;
-        color: transparent !important;
-        transition: transform 0.12s ease !important;
-    }}
-    .st-key-matbord_rund_knapp button:hover {{
-        transform: scale(1.04) !important;
-    }}
-    .st-key-matbord_rund_knapp button:active {{
-        transform: scale(0.96) !important;
-    }}
-    .st-key-matbord_rund_knapp button * {{
-        color: transparent !important;
-    }}
-    </style>
-    """,
-    unsafe_allow_html=True,
-)
+st.markdown(f"<style>{''.join(css_regler)}</style>", unsafe_allow_html=True)
 
-klickad = st.button(" ", key="matbord_rund_knapp")
+kolumner = st.columns(len(BRYTARE))
 
-if klickad:
-    try:
-        if not ar_pa:
-            pa_enhet = enheter.get("pa")
-            if not pa_enhet or not pa_enhet.get("id"):
-                st.error("Hittade inte 'Lampa matbord på' i Homey Pro.")
-                st.stop()
-            tryck_knapp(homey_id, homey_token, pa_enhet["id"], pa_enhet["capability"])
-            st.session_state.matbord_pa = True
-        else:
-            av_enhet = enheter.get("av")
-            flow_av = st.secrets.get("homey_flow_matbord_av")
-            if av_enhet and av_enhet.get("id"):
-                tryck_knapp(homey_id, homey_token, av_enhet["id"], av_enhet["capability"])
-            elif flow_av:
-                trigga_flow(homey_id, homey_token, flow_av)
-            else:
-                st.warning(
-                    "Ingen 'Lampa matbord av' hittades. Lägg till den i Homey eller ange `homey_flow_matbord_av` i secrets."
-                )
-                st.stop()
-            st.session_state.matbord_pa = False
-        st.rerun()
-    except Exception as exc:
-        st.error(f"Kunde inte ändra status: {type(exc).__name__}: {exc}")
+for kol, b in zip(kolumner, BRYTARE):
+    state_key = f"{b['nyckel']}_pa"
+    ar_pa = st.session_state[state_key]
+    btn_key = f"{b['nyckel']}_rund_knapp"
+
+    with kol:
+        if st.button(" ", key=btn_key):
+            try:
+                if not ar_pa:
+                    pa_enhet = alla_enheter.get(b["pa_namn"])
+                    if not pa_enhet or not pa_enhet.get("id"):
+                        st.error(f"Hittade inte '{b['pa_namn']}' i Homey Pro.")
+                        st.stop()
+                    tryck_knapp(homey_id, homey_token, pa_enhet["id"], pa_enhet["capability"])
+                    st.session_state[state_key] = True
+                else:
+                    av_enhet = alla_enheter.get(b["av_namn"])
+                    flow_av = st.secrets.get(b["flow_av_secret"])
+                    if av_enhet and av_enhet.get("id"):
+                        tryck_knapp(homey_id, homey_token, av_enhet["id"], av_enhet["capability"])
+                    elif flow_av:
+                        trigga_flow(homey_id, homey_token, flow_av)
+                    else:
+                        st.warning(
+                            f"Ingen '{b['av_namn']}' hittades. Lägg till den i Homey eller ange `{b['flow_av_secret']}` i secrets."
+                        )
+                        st.stop()
+                    st.session_state[state_key] = False
+                st.rerun()
+            except Exception as exc:
+                st.error(f"Kunde inte ändra status: {type(exc).__name__}: {exc}")
