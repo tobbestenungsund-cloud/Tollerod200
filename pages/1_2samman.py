@@ -229,7 +229,6 @@ def zaptec_hamta_data(username: str, password: str, charger_id: str = "") -> tup
 
 
 st.title("Sammanställning")
-st.subheader("Elförbrukning & medeltemperatur senaste 7 dagarna")
 
 if "tibber_token" not in st.secrets:
     st.warning("Saknar `tibber_token` i secrets.")
@@ -247,8 +246,43 @@ except Exception as exc:
     st.error(f"Kunde inte hämta temperatur från Open-Meteo: {type(exc).__name__}")
     df_temp = pd.DataFrame(columns=["Medeltemp (°C)"])
 
+# Beräkna Tibbers viktade snittpris först så att det kan visas i rutan högst upp
+snitt_pris_tibber = 0.0
+if not df_vecka.empty:
+    total_kwh_tmp = df_vecka["Elförbrukning (kWh)"].sum()
+    total_kostnad_tibber_tmp = df_vecka["Kostnad (kr)"].dropna().sum()
+    snitt_pris_tibber = (total_kostnad_tibber_tmp / total_kwh_tmp) if total_kwh_tmp > 0 else 0.0
+
+# --- Rörliga avgifter högst upp (gäller hela sidan) ---
+with st.expander("Rörliga avgifter – Kungälv Energi (inkl. moms)", expanded=True):
+    a1, a2, a3 = st.columns(3)
+    eloverforing_ore = a1.number_input(
+        "Elöverföring (öre/kWh)",
+        min_value=0.0,
+        value=24.63,
+        step=0.01,
+        format="%.2f",
+    )
+    energiskatt_ore = a2.number_input(
+        "Energiskatt (öre/kWh)",
+        min_value=0.0,
+        value=45.00,
+        step=0.01,
+        format="%.2f",
+    )
+    natavgift_kr_per_kwh = (eloverforing_ore + energiskatt_ore) / 100.0
+    total_pris_kr_per_kwh = snitt_pris_tibber + natavgift_kr_per_kwh
+    a3.metric("Totalpris inkl. Tibber", f"{total_pris_kr_per_kwh:.2f} kr/kWh")
+
+# Lägg till Kungälv Energi i vecko-dataframen så att allt på sidan räknar med totalpris
+if not df_vecka.empty:
+    df_vecka = df_vecka.copy()
+    df_vecka["Kostnad (kr)"] = df_vecka["Kostnad (kr)"] + (df_vecka["Elförbrukning (kWh)"] * natavgift_kr_per_kwh)
+    df_vecka["Medelpris (kr/kWh)"] = df_vecka["Medelpris (kr/kWh)"] + natavgift_kr_per_kwh
+
+st.subheader("Elförbrukning & medeltemperatur senaste 7 dagarna")
+
 df_sammanslagen = df_vecka.join(df_temp, how="outer").sort_index()
-snitt_pris = 0.0
 
 if df_sammanslagen.empty:
     st.info("Ingen data hittades att visa.")
@@ -307,10 +341,10 @@ else:
     if not df_vecka.empty:
         total_kwh = df_vecka["Elförbrukning (kWh)"].sum()
         total_kostnad = df_vecka["Kostnad (kr)"].dropna().sum()
-        snitt_pris = (total_kostnad / total_kwh) if total_kwh > 0 else 0.0
+        snitt_pris_total = (total_kostnad / total_kwh) if total_kwh > 0 else 0.0
         c1.metric("Totalt senaste 7 dagarna", f"{total_kwh:.1f} kWh")
         c2.metric("Total kostnad senaste 7 dagarna", f"{total_kostnad:.2f} kr")
-        c3.metric("Snittpris (viktat)", f"{snitt_pris:.2f} kr/kWh")
+        c3.metric("Snittpris (viktat)", f"{snitt_pris_total:.2f} kr/kWh")
     if not df_temp.empty:
         c4.metric("Snittemperatur senaste 7 dagarna", f"{df_temp['Medeltemp (°C)'].mean():.1f} °C")
 
@@ -332,27 +366,6 @@ else:
 # --- Zaptec billaddning ---
 st.divider()
 st.subheader("Billaddning (Zaptec)")
-
-# Inmatningsfält för Kungälv Energi (rörliga avgifter inkl. moms)
-with st.expander("Rörliga avgifter – Kungälv Energi (inkl. moms)", expanded=True):
-    a1, a2, a3 = st.columns(3)
-    eloverforing_ore = a1.number_input(
-        "Elöverföring (öre/kWh)",
-        min_value=0.0,
-        value=24.63,
-        step=0.01,
-        format="%.2f",
-    )
-    energiskatt_ore = a2.number_input(
-        "Energiskatt (öre/kWh)",
-        min_value=0.0,
-        value=45.00,
-        step=0.01,
-        format="%.2f",
-    )
-    natavgift_kr_per_kwh = (eloverforing_ore + energiskatt_ore) / 100.0
-    total_pris_kr_per_kwh = snitt_pris + natavgift_kr_per_kwh
-    a3.metric("Totalpris inkl. Tibber", f"{total_pris_kr_per_kwh:.2f} kr/kWh")
 
 z_user = st.secrets.get("zaptec_username", "")
 z_pass = st.secrets.get("zaptec_password", "")
@@ -380,7 +393,7 @@ else:
                 df_z["Uppskattad kostnad (kr)"] = df_z["Energi (kWh)"] * total_pris_kr_per_kwh
 
                 st.caption(
-                    f"Kostnad beräknad med Tibbers snittpris (**{snitt_pris:.2f} kr/kWh**) + "
+                    f"Kostnad beräknad med Tibbers snittpris (**{snitt_pris_tibber:.2f} kr/kWh**) + "
                     f"Kungälv Energi (**{natavgift_kr_per_kwh:.2f} kr/kWh**) = **{total_pris_kr_per_kwh:.2f} kr/kWh**"
                 )
 
