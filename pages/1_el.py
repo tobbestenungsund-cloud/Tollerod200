@@ -124,6 +124,69 @@ def rita_klocktermometer(temp: float | None, min_t: float = 0.0, max_t: float = 
     """
 
 
+def _bygg_pris_df(pris_lista: list) -> pd.DataFrame:
+    rader = []
+    for p in pris_lista:
+        starts_at = p.get("startsAt")
+        total = p.get("total")
+        if starts_at and isinstance(total, (int, float)):
+            dt = datetime.fromisoformat(starts_at).astimezone(
+                ZoneInfo("Europe/Stockholm")
+            )
+            p_val = float(total)
+            if p_val < 0.8:
+                niva = "Under 0,80 kr"
+            elif p_val <= 1.5:
+                niva = "0,80 – 1,50 kr"
+            else:
+                niva = "Över 1,50 kr"
+            rader.append(
+                {
+                    "Tid": dt.strftime("%H:%M"),
+                    "Pris (kr/kWh)": p_val,
+                    "Nivå": niva,
+                }
+            )
+    return pd.DataFrame(rader) if rader else pd.DataFrame(columns=["Tid", "Pris (kr/kWh)", "Nivå"])
+
+
+def visa_prisdiagram(df: pd.DataFrame, rubrik: str, period: str):
+    st.subheader(rubrik)
+    if df.empty:
+        st.info(f"Inga priser hittades för {period} ännu.")
+        return
+
+    st.markdown(
+        "**Grön:** Under 0,80 kr/kWh &nbsp;&nbsp;|&nbsp;&nbsp; **Gul:** 0,80–1,50 kr/kWh &nbsp;&nbsp;|&nbsp;&nbsp; **Röd:** Över 1,50 kr/kWh"
+    )
+
+    farg_skala = alt.Scale(
+        domain=["Under 0,80 kr", "0,80 – 1,50 kr", "Över 1,50 kr"],
+        range=["#2ecc71", "#f1c40f", "#e74c3c"],
+    )
+
+    pris_staplar = (
+        alt.Chart(df)
+        .mark_bar()
+        .encode(
+            x=alt.X("Tid:N", title="Tid", axis=alt.Axis(labelAngle=-45, labelOverlap=True)),
+            y=alt.Y("Pris (kr/kWh):Q", title="Pris (kr/kWh)"),
+            color=alt.Color("Nivå:N", scale=farg_skala, legend=None),
+            tooltip=["Tid", alt.Tooltip("Pris (kr/kWh):Q", format=".2f"), "Nivå"],
+        )
+        .properties(height=320)
+    )
+
+    st.altair_chart(pris_staplar, use_container_width=True)
+
+    min_rad = df.loc[df["Pris (kr/kWh)"].idxmin()]
+    max_rad = df.loc[df["Pris (kr/kWh)"].idxmax()]
+    p1, p2, p3 = st.columns(3)
+    p1.metric(f"Snitt {period}", f"{df['Pris (kr/kWh)'].mean():.2f} kr/kWh")
+    p2.metric(f"Lägst {period}", f"{min_rad['Pris (kr/kWh)']:.2f} kr/kWh", f"kl {min_rad['Tid']}")
+    p3.metric(f"Högst {period}", f"{max_rad['Pris (kr/kWh)']:.2f} kr/kWh", f"kl {max_rad['Tid']}")
+
+
 @st.cache_data(ttl=1800)
 def zaptec_hamta_token(username: str, password: str) -> str:
     resp = requests.post(
@@ -218,6 +281,10 @@ def hamta_tibber_data(token: str):
                 startsAt
                 total
               }
+              tomorrow {
+                startsAt
+                total
+              }
             }
           }
           dag: consumption(resolution: DAILY, last: 2) {
@@ -253,30 +320,8 @@ def hamta_tibber_data(token: str):
         pris = current["total"] if current else None
         valuta = current["currency"] if current else None
 
-        today_list = price_info.get("today") or []
-        rader = []
-        for p in today_list:
-            starts_at = p.get("startsAt")
-            total = p.get("total")
-            if starts_at and isinstance(total, (int, float)):
-                dt = datetime.fromisoformat(starts_at).astimezone(
-                    ZoneInfo("Europe/Stockholm")
-                )
-                p_val = float(total)
-                if p_val < 0.8:
-                    niva = "Under 0,80 kr"
-                elif p_val <= 1.5:
-                    niva = "0,80 – 1,50 kr"
-                else:
-                    niva = "Över 1,50 kr"
-                rader.append(
-                    {
-                        "Tid": dt.strftime("%H:%M"),
-                        "Pris (kr/kWh)": p_val,
-                        "Nivå": niva,
-                    }
-                )
-        df_idag = pd.DataFrame(rader) if rader else pd.DataFrame(columns=["Tid", "Pris (kr/kWh)", "Nivå"])
+        df_idag = _bygg_pris_df(price_info.get("today") or [])
+        df_imorgon = _bygg_pris_df(price_info.get("tomorrow") or [])
 
         dag_nodes = ((home.get("dag") or {}).get("nodes") or [])
         dag_sorterad = sorted(
@@ -303,9 +348,10 @@ def hamta_tibber_data(token: str):
             forra_manad_str = str(senaste.get("from", ""))[:7]
             manad_etikett = f"Tibber ({forra_manad_str})"
 
-        if pris is not None or igar_kwh is not None or forra_manaden_kwh is not None or not df_idag.empty:
-            return pris, valuta, igar_kwh, igar_datum, forra_manaden_kwh, forra_manad_str, manad_etikett, df_idag
-    return None, None, None, "", None, "", "Tibber", pd.DataFrame(columns=["Tid", "Pris (kr/kWh)", "Nivå"])
+        if pris is not None or igar_kwh is not None or forra_manaden_kwh is not None or not df_idag.empty or not df_imorgon.empty:
+            return pris, valuta, igar_kwh, igar_datum, forra_manaden_kwh, forra_manad_str, manad_etikett, df_idag, df_imorgon
+    tom = pd.DataFrame(columns=["Tid", "Pris (kr/kWh)", "Nivå"])
+    return None, None, None, "", None, "", "Tibber", tom, tom
 
 
 @st.cache_data(ttl=55)
@@ -374,6 +420,7 @@ def visa_energi():
     forra_manad_str = ""
     manad_etikett = "Tibber"
     df_idag = pd.DataFrame(columns=["Tid", "Pris (kr/kWh)", "Nivå"])
+    df_imorgon = pd.DataFrame(columns=["Tid", "Pris (kr/kWh)", "Nivå"])
 
     if "tibber_token" in st.secrets:
         try:
@@ -386,6 +433,7 @@ def visa_energi():
                 forra_manad_str,
                 manad_etikett,
                 df_idag,
+                df_imorgon,
             ) = hamta_tibber_data(st.secrets["tibber_token"])
             if total is not None:
                 pris_text = f"{total:.2f} {currency}/kWh"
@@ -449,39 +497,11 @@ def visa_energi():
 
     st.divider()
 
-    st.subheader("Dagens elpris per kWh (kvartspris)")
-    if df_idag.empty:
-        st.info("Inga priser hittades för idag.")
-    else:
-        st.markdown(
-            "**Grön:** Under 0,80 kr/kWh &nbsp;&nbsp;|&nbsp;&nbsp; **Gul:** 0,80–1,50 kr/kWh &nbsp;&nbsp;|&nbsp;&nbsp; **Röd:** Över 1,50 kr/kWh"
-        )
+    visa_prisdiagram(df_idag, "Dagens elpris per kWh (kvartspris)", "idag")
 
-        farg_skala = alt.Scale(
-            domain=["Under 0,80 kr", "0,80 – 1,50 kr", "Över 1,50 kr"],
-            range=["#2ecc71", "#f1c40f", "#e74c3c"],
-        )
+    st.divider()
 
-        pris_staplar = (
-            alt.Chart(df_idag)
-            .mark_bar()
-            .encode(
-                x=alt.X("Tid:N", title="Tid", axis=alt.Axis(labelAngle=-45, labelOverlap=True)),
-                y=alt.Y("Pris (kr/kWh):Q", title="Pris (kr/kWh)"),
-                color=alt.Color("Nivå:N", scale=farg_skala, legend=None),
-                tooltip=["Tid", alt.Tooltip("Pris (kr/kWh):Q", format=".2f"), "Nivå"],
-            )
-            .properties(height=320)
-        )
-
-        st.altair_chart(pris_staplar, use_container_width=True)
-
-        min_rad = df_idag.loc[df_idag["Pris (kr/kWh)"].idxmin()]
-        max_rad = df_idag.loc[df_idag["Pris (kr/kWh)"].idxmax()]
-        p1, p2, p3 = st.columns(3)
-        p1.metric("Snitt idag", f"{df_idag['Pris (kr/kWh)'].mean():.2f} kr/kWh")
-        p2.metric("Lägst idag", f"{min_rad['Pris (kr/kWh)']:.2f} kr/kWh", f"kl {min_rad['Tid']}")
-        p3.metric("Högst idag", f"{max_rad['Pris (kr/kWh)']:.2f} kr/kWh", f"kl {max_rad['Tid']}")
+    visa_prisdiagram(df_imorgon, "Morgondagens elpris per kWh (kvartspris)", "imorgon")
 
 
 visa_energi()
