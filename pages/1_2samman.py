@@ -318,6 +318,27 @@ else:
 st.divider()
 st.subheader("Billaddning (Zaptec)")
 
+# Inmatningsfält för Kungälv Energi (rörliga avgifter inkl. moms)
+with st.expander("Rörliga avgifter – Kungälv Energi (inkl. moms)", expanded=True):
+    a1, a2, a3 = st.columns(3)
+    eloverforing_ore = a1.number_input(
+        "Elöverföring (öre/kWh)",
+        min_value=0.0,
+        value=24.63,
+        step=0.01,
+        format="%.2f",
+    )
+    energiskatt_ore = a2.number_input(
+        "Energiskatt (öre/kWh)",
+        min_value=0.0,
+        value=45.00,
+        step=0.01,
+        format="%.2f",
+    )
+    natavgift_kr_per_kwh = (eloverforing_ore + energiskatt_ore) / 100.0
+    total_pris_kr_per_kwh = snitt_pris + natavgift_kr_per_kwh
+    a3.metric("Totalpris inkl. Tibber", f"{total_pris_kr_per_kwh:.2f} kr/kWh")
+
 z_user = st.secrets.get("zaptec_username", "")
 z_pass = st.secrets.get("zaptec_password", "")
 z_id = st.secrets.get("zaptec_charger_id", "")
@@ -341,9 +362,12 @@ else:
             if not df_zaptec.empty:
                 df_z = df_zaptec.copy()
                 df_z["Datum_dt"] = pd.to_datetime(df_z["Datum"], errors="coerce")
-                df_z["Uppskattad kostnad (kr)"] = df_z["Energi (kWh)"] * snitt_pris
+                df_z["Uppskattad kostnad (kr)"] = df_z["Energi (kWh)"] * total_pris_kr_per_kwh
 
-                st.caption(f"Kostnad beräknad med Tibbers viktade snittpris: **{snitt_pris:.2f} kr/kWh**")
+                st.caption(
+                    f"Kostnad beräknad med Tibbers snittpris (**{snitt_pris:.2f} kr/kWh**) + "
+                    f"Kungälv Energi (**{natavgift_kr_per_kwh:.2f} kr/kWh**) = **{total_pris_kr_per_kwh:.2f} kr/kWh**"
+                )
 
                 kol_vecka, kol_manad = st.columns(2)
 
