@@ -76,10 +76,10 @@ def hamta_tibber_vecka(token: str) -> pd.DataFrame:
                 datum = str(n.get("from", ""))[:10]
                 kwh = n.get("consumption")
                 if datum and isinstance(kwh, (int, float)):
-                    rader.append({"Datum": datum, "kWh": float(kwh)})
+                    rader.append({"Datum": datum, "Elförbrukning (kWh)": float(kwh)})
             if rader:
                 return pd.DataFrame(rader).sort_values("Datum").set_index("Datum")
-    return pd.DataFrame(columns=["kWh"])
+    return pd.DataFrame(columns=["Elförbrukning (kWh)"])
 
 
 @st.cache_data(ttl=1800)
@@ -118,7 +118,7 @@ try:
     df_vecka = hamta_tibber_vecka(st.secrets["tibber_token"])
 except Exception as exc:
     st.error(f"Kunde inte hämta förbrukning från Tibber: {type(exc).__name__}")
-    df_vecka = pd.DataFrame(columns=["kWh"])
+    df_vecka = pd.DataFrame(columns=["Elförbrukning (kWh)"])
 
 try:
     df_temp = hamta_open_meteo_vecka()
@@ -131,11 +131,18 @@ df_sammanslagen = df_vecka.join(df_temp, how="outer").sort_index()
 if df_sammanslagen.empty:
     st.info("Ingen data hittades att visa.")
 else:
-    st.line_chart(df_sammanslagen, height=380)
+    st.markdown(
+        "**Röd linje:** Elförbrukning (kWh) &nbsp;&nbsp;|&nbsp;&nbsp; **Blå linje:** Medeltemperatur i Tolleröd (°C)"
+    )
+    st.line_chart(
+        df_sammanslagen,
+        color=["#e74c3c", "#2b7de9"],
+        height=380,
+    )
 
     c1, c2 = st.columns(2)
     if not df_vecka.empty:
-        c1.metric("Totalt senaste 7 dagarna", f"{df_vecka['kWh'].sum():.1f} kWh")
+        c1.metric("Totalt senaste 7 dagarna", f"{df_vecka['Elförbrukning (kWh)'].sum():.1f} kWh")
     if not df_temp.empty:
         c2.metric("Snittemperatur senaste 7 dagarna", f"{df_temp['Medeltemp (°C)'].mean():.1f} °C")
 
