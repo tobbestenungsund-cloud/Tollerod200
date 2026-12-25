@@ -108,7 +108,7 @@ BRYTARE = [
         "av_kandidater": ["taklampa av"],
         "flow_av_secret": "homey_flow_sovrum_taklampa_av",
         "toggle_fallback": True,
-        "har_dimmer": False,
+        "har_dimmer": True,
         "typ": "homey",
     },
     {
