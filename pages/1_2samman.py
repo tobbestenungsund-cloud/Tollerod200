@@ -206,55 +206,24 @@ else:
         "**Grön:** Under 0,80 kr/kWh &nbsp;&nbsp;|&nbsp;&nbsp; **Gul:** 0,80–1,50 kr/kWh &nbsp;&nbsp;|&nbsp;&nbsp; **Röd:** Över 1,50 kr/kWh"
     )
 
-    p_min = min(0.0, float(df_idag["Pris (kr/kWh)"].min()))
-    p_max = max(float(df_idag["Pris (kr/kWh)"].max()), 0.1)
-
-    def offset(v: float) -> float:
-        return max(0.0, min(1.0, (v - p_min) / (p_max - p_min)))
-
-    linje_gradient = alt.Gradient(
-        gradient="linear",
-        x1=0,
-        x2=0,
-        y1=1,
-        y2=0,
-        stops=[
-            alt.GradientStop(color="#2ecc71", offset=0.0),
-            alt.GradientStop(color="#2ecc71", offset=offset(0.8)),
-            alt.GradientStop(color="#f1c40f", offset=offset(0.8)),
-            alt.GradientStop(color="#f1c40f", offset=offset(1.5)),
-            alt.GradientStop(color="#e74c3c", offset=offset(1.5)),
-            alt.GradientStop(color="#e74c3c", offset=1.0),
-        ],
+    farg_skala = alt.Scale(
+        domain=["Under 0,80 kr", "0,80 – 1,50 kr", "Över 1,50 kr"],
+        range=["#2ecc71", "#f1c40f", "#e74c3c"],
     )
 
-    pris_linje = (
+    pris_staplar = (
         alt.Chart(df_idag)
-        .mark_line(stroke=linje_gradient, strokeWidth=3)
+        .mark_bar()
         .encode(
             x=alt.X("Tid:N", title="Tid", axis=alt.Axis(labelAngle=-45, labelOverlap=True)),
-            y=alt.Y(
-                "Pris (kr/kWh):Q",
-                title="Pris (kr/kWh)",
-                scale=alt.Scale(domain=[p_min, p_max]),
-            ),
-        )
-    )
-
-    pris_punkter = (
-        alt.Chart(df_idag)
-        .mark_circle(size=30, opacity=0.0)
-        .encode(
-            x="Tid:N",
-            y="Pris (kr/kWh):Q",
+            y=alt.Y("Pris (kr/kWh):Q", title="Pris (kr/kWh)"),
+            color=alt.Color("Nivå:N", scale=farg_skala, legend=None),
             tooltip=["Tid", alt.Tooltip("Pris (kr/kWh):Q", format=".2f"), "Nivå"],
         )
+        .properties(height=320)
     )
 
-    st.altair_chart(
-        (pris_linje + pris_punkter).properties(height=320),
-        use_container_width=True,
-    )
+    st.altair_chart(pris_staplar, use_container_width=True)
 
     min_rad = df_idag.loc[df_idag["Pris (kr/kWh)"].idxmin()]
     max_rad = df_idag.loc[df_idag["Pris (kr/kWh)"].idxmax()]
