@@ -1,3 +1,4 @@
+import altair as alt
 import pandas as pd
 import requests
 import streamlit as st
@@ -132,13 +133,50 @@ if df_sammanslagen.empty:
     st.info("Ingen data hittades att visa.")
 else:
     st.markdown(
-        "**Röd linje:** Elförbrukning (kWh) &nbsp;&nbsp;|&nbsp;&nbsp; **Blå linje:** Medeltemperatur i Tolleröd (°C)"
+        "**Röd linje (vänster skala):** Elförbrukning (kWh) &nbsp;&nbsp;|&nbsp;&nbsp; **Blå linje (höger skala):** Medeltemperatur i Tolleröd (°C)"
     )
-    st.line_chart(
-        df_sammanslagen,
-        color=["#e74c3c", "#2b7de9"],
-        height=380,
+
+    df_plot = df_sammanslagen.reset_index()
+
+    base = alt.Chart(df_plot).encode(
+        x=alt.X("Datum:N", title="Datum", axis=alt.Axis(labelAngle=-45))
     )
+
+    linje_el = base.mark_line(color="#e74c3c", strokeWidth=3, point=True).encode(
+        y=alt.Y(
+            "Elförbrukning (kWh):Q",
+            title="Elförbrukning (kWh)",
+            axis=alt.Axis(titleColor="#e74c3c", labelColor="#e74c3c"),
+        ),
+        tooltip=["Datum", alt.Tooltip("Elförbrukning (kWh):Q", format=".1f")],
+    )
+
+    # Zooma in temperaturskalan så att varje grads skillnad syns tydligt
+    temp_serie = df_plot["Medeltemp (°C)"].dropna()
+    if not temp_serie.empty:
+        t_min = float(temp_serie.min()) - 1.0
+        t_max = float(temp_serie.max()) + 1.0
+        temp_scale = alt.Scale(domain=[t_min, t_max], zero=False)
+    else:
+        temp_scale = alt.Scale(zero=False)
+
+    linje_temp = base.mark_line(color="#2b7de9", strokeWidth=3, point=True).encode(
+        y=alt.Y(
+            "Medeltemp (°C):Q",
+            title="Medeltemperatur (°C)",
+            scale=temp_scale,
+            axis=alt.Axis(
+                titleColor="#2b7de9",
+                labelColor="#2b7de9",
+                tickCount=10,
+                orient="right",
+            ),
+        ),
+        tooltip=["Datum", alt.Tooltip("Medeltemp (°C):Q", format=".1f")],
+    )
+
+    diagram = alt.layer(linje_el, linje_temp).resolve_scale(y="independent").properties(height=400)
+    st.altair_chart(diagram, use_container_width=True)
 
     c1, c2 = st.columns(2)
     if not df_vecka.empty:
