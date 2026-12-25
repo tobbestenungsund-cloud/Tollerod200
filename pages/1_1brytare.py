@@ -60,7 +60,7 @@ BRYTARE = [
         "av_namn": "lampa spis av",
         "av_kandidater": ["lampa spis av", "spis av"],
         "flow_av_secret": "homey_flow_spis_av",
-        "toggle_fallback": False,
+        "toggle_fallback": True,
     },
     {
         "nyckel": "taklampa_vardagsrum",
