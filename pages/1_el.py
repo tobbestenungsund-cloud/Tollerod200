@@ -119,8 +119,8 @@ def rita_klocktermometer(temp: float | None, min_t: float = 0.0, max_t: float = 
     """
 
 
-@st.cache_data(ttl=60)
-def hamta_tibber_pris(token: str):
+@st.cache_data(ttl=300)
+def hamta_tibber_data(token: str):
     query = """
     {
       viewer {
@@ -131,6 +131,18 @@ def hamta_tibber_pris(token: str):
                 total
                 currency
               }
+            }
+          }
+          dag: consumption(resolution: DAILY, last: 2) {
+            nodes {
+              from
+              consumption
+            }
+          }
+          manad: consumption(resolution: MONTHLY, last: 2) {
+            nodes {
+              from
+              consumption
             }
           }
         }
@@ -152,9 +164,26 @@ def hamta_tibber_pris(token: str):
         current = (
             ((home.get("currentSubscription") or {}).get("priceInfo") or {}).get("current")
         )
-        if current:
-            return current["total"], current["currency"]
-    return None, None
+        pris = current["total"] if current else None
+        valuta = current["currency"] if current else None
+
+        dag_nodes = ((home.get("dag") or {}).get("nodes") or [])
+        igar_kwh = None
+        if len(dag_nodes) >= 1:
+            val = dag_nodes[0].get("consumption")
+            if isinstance(val, (int, float)):
+                igar_kwh = float(val)
+
+        manad_nodes = ((home.get("manad") or {}).get("nodes") or [])
+        forra_manaden_kwh = None
+        if len(manad_nodes) >= 1:
+            val = manad_nodes[0].get("consumption")
+            if isinstance(val, (int, float)):
+                forra_manaden_kwh = float(val)
+
+        if pris is not None or igar_kwh is not None or forra_manaden_kwh is not None:
+            return pris, valuta, igar_kwh, forra_manaden_kwh
+    return None, None, None, None
 
 
 @st.cache_data(ttl=55)
@@ -217,19 +246,29 @@ def visa_energi():
 
     pris_text = "Väntar på data"
     pris_delta = "Tibber"
+    igar_text = "Väntar på data"
+    manad_text = "Väntar på data"
 
     if "tibber_token" in st.secrets:
         try:
-            total, currency = hamta_tibber_pris(st.secrets["tibber_token"])
+            total, currency, igar_kwh, forra_manaden_kwh = hamta_tibber_data(
+                st.secrets["tibber_token"]
+            )
             if total is not None:
                 pris_text = f"{total:.2f} {currency}/kWh"
                 pris_delta = "Uppdaterat via Tibber"
+            if igar_kwh is not None:
+                igar_text = f"{igar_kwh:.1f} kWh"
+            if forra_manaden_kwh is not None:
+                manad_text = f"{forra_manaden_kwh:.0f} kWh"
         except Exception:
             pris_delta = "Kunde inte hämta Tibber"
 
-    col1, col2 = st.columns(2)
+    col1, col2, col3, col4 = st.columns(4)
     col1.metric("Husets effekt", effekt_text, effekt_delta)
     col2.metric("Aktuellt elpris", pris_text, pris_delta)
+    col3.metric("Igår", igar_text, "Tibber")
+    col4.metric("Förra månaden", manad_text, "Tibber")
 
     st.divider()
 
