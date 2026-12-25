@@ -124,6 +124,84 @@ def rita_klocktermometer(temp: float | None, min_t: float = 0.0, max_t: float = 
     """
 
 
+@st.cache_data(ttl=1800)
+def zaptec_hamta_token(username: str, password: str) -> str:
+    resp = requests.post(
+        "https://api.zaptec.com/oauth/token",
+        data={
+            "grant_type": "password",
+            "username": username,
+            "password": password,
+        },
+        headers={
+            "Content-Type": "application/x-www-form-urlencoded",
+            "User-Agent": "EvaTorbjornStreamlit/1.0",
+        },
+        timeout=10,
+    )
+    resp.raise_for_status()
+    return resp.json()["access_token"]
+
+
+@st.cache_data(ttl=55)
+def hamta_zaptec_summering(username: str, password: str, charger_id: str = "", igar_datum: str = "", forra_manad_str: str = ""):
+    token = zaptec_hamta_token(username, password)
+    headers = {
+        "Authorization": f"Bearer {token}",
+        "User-Agent": "EvaTorbjornStreamlit/1.0",
+    }
+
+    if not charger_id:
+        r_chargers = requests.get("https://api.zaptec.com/api/chargers", headers=headers, timeout=10)
+        r_chargers.raise_for_status()
+        chargers = r_chargers.json().get("Data") or []
+        if not chargers:
+            return 0.0, 0.0, 0.0
+        charger_id = chargers[0].get("Id", "")
+
+    # Aktuell effekt (StateId 513 = TotalChargePower i W)
+    effekt_w = 0.0
+    r_state = requests.get(
+        f"https://api.zaptec.com/api/chargers/{charger_id}/state",
+        headers=headers,
+        timeout=10,
+    )
+    r_state.raise_for_status()
+    for obs in (r_state.json() or []):
+        if obs.get("StateId") == 513:
+            try:
+                effekt_w = float(obs.get("ValueAsString", 0))
+            except (TypeError, ValueError):
+                effekt_w = 0.0
+            break
+
+    # Historik för att dra bort igår och förra månaden
+    laddat_igar = 0.0
+    laddat_manad = 0.0
+    r_hist = requests.get(
+        "https://api.zaptec.com/api/chargehistory",
+        params={"ChargerId": charger_id, "DetailLevel": 0, "PageSize": 100},
+        headers=headers,
+        timeout=10,
+    )
+    r_hist.raise_for_status()
+    for s in (r_hist.json().get("Data") or []):
+        start_raw = s.get("StartDateTime", "")
+        energi = s.get("Energy")
+        if start_raw and isinstance(energi, (int, float)):
+            start_dt = pd.to_datetime(start_raw, utc=True, errors="coerce")
+            if pd.notna(start_dt):
+                lokal = start_dt.tz_convert("Europe/Stockholm")
+                d_str = lokal.strftime("%Y-%m-%d")
+                m_str = lokal.strftime("%Y-%m")
+                if igar_datum and d_str == igar_datum:
+                    laddat_igar += float(energi)
+                if forra_manad_str and m_str == forra_manad_str:
+                    laddat_manad += float(energi)
+
+    return effekt_w, laddat_igar, laddat_manad
+
+
 @st.cache_data(ttl=300)
 def hamta_tibber_data(token: str):
     query = """
@@ -206,8 +284,10 @@ def hamta_tibber_data(token: str):
             key=lambda n: str(n.get("from", "")),
         )
         igar_kwh = None
+        igar_datum = ""
         if dag_sorterad:
             igar_kwh = float(dag_sorterad[-1]["consumption"])
+            igar_datum = str(dag_sorterad[-1].get("from", ""))[:10]
 
         manad_nodes = ((home.get("manad") or {}).get("nodes") or [])
         manad_sorterad = sorted(
@@ -215,15 +295,17 @@ def hamta_tibber_data(token: str):
             key=lambda n: str(n.get("from", "")),
         )
         forra_manaden_kwh = None
+        forra_manad_str = ""
         manad_etikett = "Tibber"
         if manad_sorterad:
             senaste = manad_sorterad[-1]
             forra_manaden_kwh = float(senaste["consumption"])
-            manad_etikett = f"Tibber ({str(senaste.get('from', ''))[:7]})"
+            forra_manad_str = str(senaste.get("from", ""))[:7]
+            manad_etikett = f"Tibber ({forra_manad_str})"
 
         if pris is not None or igar_kwh is not None or forra_manaden_kwh is not None or not df_idag.empty:
-            return pris, valuta, igar_kwh, forra_manaden_kwh, manad_etikett, df_idag
-    return None, None, None, None, "Tibber", pd.DataFrame(columns=["Tid", "Pris (kr/kWh)", "Nivå"])
+            return pris, valuta, igar_kwh, igar_datum, forra_manaden_kwh, forra_manad_str, manad_etikett, df_idag
+    return None, None, None, "", None, "", "Tibber", pd.DataFrame(columns=["Tid", "Pris (kr/kWh)", "Nivå"])
 
 
 @st.cache_data(ttl=55)
@@ -270,6 +352,7 @@ st.title("Tolleröd")
 
 @st.fragment(run_every=60)
 def visa_energi():
+    total_w = None
     effekt_text = "Väntar på data"
     effekt_delta = "Homey Energy Dongle"
     temperaturer = {"kok": None, "sovrum": None, "kallare": None, "stugan": None}
@@ -279,37 +362,73 @@ def visa_energi():
             total_w, temperaturer = hamta_homey_data(
                 st.secrets["homey_id"], st.secrets["homey_token"]
             )
-            effekt_text = f"{total_w:.0f} W"
-            effekt_delta = "Uppdaterat via Homey"
+            effekt_delta = "Exkl. billaddning"
         except Exception as exc:
             effekt_delta = f"Homey-fel: {type(exc).__name__}"
 
     pris_text = "Väntar på data"
     pris_delta = "Tibber"
-    igar_text = "Väntar på data"
-    manad_text = "Väntar på data"
+    igar_kwh = None
+    igar_datum = ""
+    forra_manaden_kwh = None
+    forra_manad_str = ""
     manad_etikett = "Tibber"
     df_idag = pd.DataFrame(columns=["Tid", "Pris (kr/kWh)", "Nivå"])
 
     if "tibber_token" in st.secrets:
         try:
-            total, currency, igar_kwh, forra_manaden_kwh, manad_etikett, df_idag = hamta_tibber_data(
-                st.secrets["tibber_token"]
-            )
+            (
+                total,
+                currency,
+                igar_kwh,
+                igar_datum,
+                forra_manaden_kwh,
+                forra_manad_str,
+                manad_etikett,
+                df_idag,
+            ) = hamta_tibber_data(st.secrets["tibber_token"])
             if total is not None:
                 pris_text = f"{total:.2f} {currency}/kWh"
                 pris_delta = "Uppdaterat via Tibber"
-            if igar_kwh is not None:
-                igar_text = f"{igar_kwh:.1f} kWh"
-            if forra_manaden_kwh is not None:
-                manad_text = f"{forra_manaden_kwh:.0f} kWh"
         except Exception:
             pris_delta = "Kunde inte hämta Tibber"
+
+    # Hämta Zaptec-data och dra bort billaddning
+    zaptec_w = 0.0
+    laddat_igar = 0.0
+    laddat_manad = 0.0
+    z_user = st.secrets.get("zaptec_username", "")
+    z_pass = st.secrets.get("zaptec_password", "")
+    z_id = st.secrets.get("zaptec_charger_id", "")
+
+    if z_user and z_pass:
+        try:
+            zaptec_w, laddat_igar, laddat_manad = hamta_zaptec_summering(
+                z_user, z_pass, z_id, igar_datum, forra_manad_str
+            )
+        except Exception:
+            pass
+
+    if total_w is not None:
+        hus_w = max(0.0, total_w - zaptec_w)
+        effekt_text = f"{hus_w:.0f} W"
+
+    igar_text = "Väntar på data"
+    igar_delta = "Exkl. billaddning"
+    if igar_kwh is not None:
+        hus_igar = max(0.0, igar_kwh - laddat_igar)
+        igar_text = f"{hus_igar:.1f} kWh"
+
+    manad_text = "Väntar på data"
+    if forra_manaden_kwh is not None:
+        hus_manad = max(0.0, forra_manaden_kwh - laddat_manad)
+        manad_text = f"{hus_manad:.0f} kWh"
+        manad_etikett = f"{manad_etikett} exkl. bil"
 
     col1, col2, col3, col4 = st.columns(4)
     col1.metric("Husets effekt", effekt_text, effekt_delta)
     col2.metric("Aktuellt elpris", pris_text, pris_delta)
-    col3.metric("Igår", igar_text, "Tibber")
+    col3.metric("Igår", igar_text, igar_delta)
     col4.metric("Förra månaden", manad_text, manad_etikett)
 
     st.divider()
