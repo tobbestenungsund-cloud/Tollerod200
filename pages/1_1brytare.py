@@ -37,28 +37,36 @@ BRYTARE = [
         "etikett": "Matbord",
         "pa_namn": "lampa matbord på",
         "av_namn": "lampa matbord av",
+        "av_kandidater": ["lampa matbord av", "matbord av"],
         "flow_av_secret": "homey_flow_matbord_av",
+        "toggle_fallback": False,
     },
     {
         "nyckel": "diskbank",
         "etikett": "Diskbänk",
         "pa_namn": "lampa diskbänk på",
         "av_namn": "lampa diskbänk av",
+        "av_kandidater": ["lampa diskbänk av", "diskbänk av", "diskbank av"],
         "flow_av_secret": "homey_flow_diskbank_av",
+        "toggle_fallback": False,
     },
     {
         "nyckel": "spis",
         "etikett": "Spis",
         "pa_namn": "lampa spis på",
         "av_namn": "lampa spis av",
+        "av_kandidater": ["lampa spis av", "spis av"],
         "flow_av_secret": "homey_flow_spis_av",
+        "toggle_fallback": False,
     },
     {
         "nyckel": "taklampa_vardagsrum",
         "etikett": "Vardagsrum",
         "pa_namn": "taklampa vardagsrum på",
         "av_namn": "taklampa vardagsrum av",
+        "av_kandidater": ["taklampa vardagsrum av", "vardagsrum av"],
         "flow_av_secret": "homey_flow_taklampa_vardagsrum_av",
+        "toggle_fallback": False,
     },
 ]
 
@@ -147,8 +155,8 @@ def hamta_alla_enheter(homey_id: str, token: str) -> dict[str, dict]:
 
 def _hitta_enhet(alla_enheter: dict[str, dict], *kandidater: str) -> dict | None:
     for namn in kandidater:
-        if namn and namn.lower() in alla_enheter:
-            return alla_enheter[namn.lower()]
+        if namn and namn.strip().lower() in alla_enheter:
+            return alla_enheter[namn.strip().lower()]
     return None
 
 
@@ -234,24 +242,23 @@ for kol, b in zip(kolumner, BRYTARE):
     with kol:
         if st.button(" ", key=btn_key):
             try:
+                pa_enhet = _hitta_enhet(alla_enheter, b["pa_namn"], b["etikett"].lower())
                 if not ar_pa:
-                    pa_enhet = _hitta_enhet(
-                        alla_enheter,
-                        b["pa_namn"],
-                        b["etikett"].lower(),
-                    )
                     if not pa_enhet or not pa_enhet.get("id"):
                         st.error(f"Hittade inte '{b['pa_namn']}' i Homey Pro.")
                         st.stop()
                     tryck_knapp(homey_id, homey_token, pa_enhet["id"], pa_enhet["capability"])
                     st.session_state[state_key] = True
                 else:
-                    av_enhet = _hitta_enhet(alla_enheter, b["av_namn"])
+                    av_kandidater = [b["av_namn"], *b.get("av_kandidater", [])]
+                    av_enhet = _hitta_enhet(alla_enheter, *av_kandidater)
                     flow_av = st.secrets.get(b["flow_av_secret"])
                     if av_enhet and av_enhet.get("id"):
                         tryck_knapp(homey_id, homey_token, av_enhet["id"], av_enhet["capability"])
                     elif flow_av:
                         trigga_flow(homey_id, homey_token, flow_av)
+                    elif b.get("toggle_fallback") and pa_enhet and pa_enhet.get("id"):
+                        tryck_knapp(homey_id, homey_token, pa_enhet["id"], pa_enhet["capability"])
                     else:
                         st.warning(
                             f"Ingen '{b['av_namn']}' hittades. Lägg till den i Homey eller ange `{b['flow_av_secret']}` i secrets."
