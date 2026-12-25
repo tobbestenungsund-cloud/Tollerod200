@@ -1,4 +1,8 @@
 import base64
+import hashlib
+import hmac
+import json
+import time
 import requests
 import streamlit as st
 
@@ -42,6 +46,7 @@ BRYTARE = [
         "flow_av_secret": "homey_flow_matbord_av",
         "toggle_fallback": False,
         "har_dimmer": False,
+        "typ": "homey",
     },
     {
         "nyckel": "diskbank",
@@ -53,6 +58,7 @@ BRYTARE = [
         "flow_av_secret": "homey_flow_diskbank_av",
         "toggle_fallback": True,
         "har_dimmer": False,
+        "typ": "homey",
     },
     {
         "nyckel": "spis",
@@ -64,6 +70,7 @@ BRYTARE = [
         "flow_av_secret": "homey_flow_spis_av",
         "toggle_fallback": True,
         "har_dimmer": False,
+        "typ": "homey",
     },
     {
         "nyckel": "taklampa_vardagsrum",
@@ -85,6 +92,7 @@ BRYTARE = [
         "flow_av_secret": "homey_flow_taklampa_vardagsrum_av",
         "toggle_fallback": True,
         "har_dimmer": True,
+        "typ": "homey",
     },
     {
         "nyckel": "trappa",
@@ -96,6 +104,15 @@ BRYTARE = [
         "flow_av_secret": "homey_flow_trappa_av",
         "toggle_fallback": True,
         "har_dimmer": False,
+        "typ": "homey",
+    },
+    {
+        "nyckel": "murbelysning",
+        "etikett": "Murbelysning",
+        "tuya_device_id_secret": "tuya_mur_device_id",
+        "tuya_default_device_id": "bfe55fxfyqerwvax",
+        "har_dimmer": False,
+        "typ": "tuya",
     },
 ]
 
@@ -124,7 +141,7 @@ def _knapp_data_uri(ar_pa: bool, etikett: str) -> str:
         glod_fyll = "#9aa7c7"
         stralar = ""
 
-    font_size = "16" if len(etikett) > 9 else "20"
+    font_size = "15" if len(etikett) > 10 else ("16" if len(etikett) > 9 else "20")
 
     svg = f"""
     <svg xmlns="http://www.w3.org/2000/svg" width="200" height="200" viewBox="0 0 200 200">
@@ -154,6 +171,7 @@ def _knapp_data_uri(ar_pa: bool, etikett: str) -> str:
     return f"data:image/svg+xml;base64,{b64}"
 
 
+# --- Homey-hjälpfunktioner ---
 def _homey_headers(token: str) -> dict:
     return {"Authorization": f"Bearer {token}"}
 
@@ -251,6 +269,82 @@ def trigga_flow(homey_id: str, token: str, flow_id: str) -> None:
     resp.raise_for_status()
 
 
+# --- Tuya Cloud-hjälpfunktioner ---
+def _tuya_base_url(region: str) -> str:
+    region_map = {
+        "eu": "https://openapi.tuyaeu.com",
+        "us": "https://openapi.tuyaus.com",
+        "cn": "https://openapi.tuyacn.com",
+        "in": "https://openapi.tuyain.com",
+    }
+    return region_map.get(region.lower(), "https://openapi.tuyaeu.com")
+
+
+def _tuya_sign(
+    access_id: str,
+    access_secret: str,
+    method: str,
+    path: str,
+    body: str = "",
+    access_token: str = "",
+) -> tuple[str, str]:
+    t = str(int(time.time() * 1000))
+    content_hash = hashlib.sha256(body.encode("utf-8")).hexdigest()
+    string_to_sign = f"{method}\n{content_hash}\n\n{path}"
+    sign_str = f"{access_id}{access_token}{t}{string_to_sign}"
+    sign = hmac.new(
+        access_secret.encode("utf-8"),
+        sign_str.encode("utf-8"),
+        hashlib.sha256,
+    ).hexdigest().upper()
+    return sign, t
+
+
+def tuya_get_token(access_id: str, access_secret: str, region: str) -> str:
+    path = "/v1.0/token?grant_type=1"
+    sign, t = _tuya_sign(access_id, access_secret, "GET", path)
+    headers = {
+        "client_id": access_id,
+        "sign": sign,
+        "t": t,
+        "sign_method": "HMAC-SHA256",
+    }
+    resp = requests.get(f"{_tuya_base_url(region)}{path}", headers=headers, timeout=10)
+    resp.raise_for_status()
+    data = resp.json()
+    if not data.get("success"):
+        raise RuntimeError(f"Tuya token-fel: {data.get('msg', data)}")
+    return data["result"]["access_token"]
+
+
+def tuya_styr_enhet(
+    access_id: str,
+    access_secret: str,
+    region: str,
+    device_id: str,
+    pa: bool,
+    switch_code: str = "switch_1",
+) -> None:
+    token = tuya_get_token(access_id, access_secret, region)
+    path = f"/v1.0/iot-03/devices/{device_id}/commands"
+    payload = {"commands": [{"code": switch_code, "value": pa}]}
+    body = json.dumps(payload, separators=(",", ":"))
+    sign, t = _tuya_sign(access_id, access_secret, "POST", path, body=body, access_token=token)
+    headers = {
+        "client_id": access_id,
+        "access_token": token,
+        "sign": sign,
+        "t": t,
+        "sign_method": "HMAC-SHA256",
+        "Content-Type": "application/json",
+    }
+    resp = requests.post(f"{_tuya_base_url(region)}{path}", headers=headers, data=body, timeout=10)
+    resp.raise_for_status()
+    data = resp.json()
+    if not data.get("success"):
+        raise RuntimeError(f"Tuya styrningsfel: {data.get('msg', data)}")
+
+
 st.title("Brytare")
 
 if "homey_id" not in st.secrets or "homey_token" not in st.secrets:
@@ -259,6 +353,10 @@ if "homey_id" not in st.secrets or "homey_token" not in st.secrets:
 
 homey_id = st.secrets["homey_id"]
 homey_token = st.secrets["homey_token"]
+
+tuya_access_id = st.secrets.get("tuya_access_id", "")
+tuya_access_secret = st.secrets.get("tuya_access_secret", "")
+tuya_region = st.secrets.get("tuya_region", "eu")
 
 try:
     alla_enheter = hamta_alla_enheter(homey_id, homey_token)
@@ -316,50 +414,59 @@ for kol, b in zip(kolumner, BRYTARE):
     with kol:
         if st.button(" ", key=btn_key):
             try:
-                pa_kandidater = [b["pa_namn"], *b.get("pa_kandidater", []), b["etikett"].lower()]
-                pa_enhet = _hitta_enhet(alla_enheter, *pa_kandidater)
-                if b.get("har_dimmer"):
-                    if not ar_pa:
-                        if not pa_enhet or not pa_enhet.get("id"):
-                            forslag = _liknande_namn(alla_enheter, b["pa_namn"])
-                            extra = f" Liknande i Homey: {', '.join(forslag)}." if forslag else ""
-                            st.error(f"Hittade inte '{b['pa_namn']}' i Homey Pro.{extra}")
-                            st.stop()
-                        tryck_knapp(homey_id, homey_token, pa_enhet["id"], pa_enhet["capability"], True)
-                        st.session_state[state_key] = True
-                        st.session_state[dim_open_key] = True
-                    else:
-                        st.session_state[dim_open_key] = not st.session_state[dim_open_key]
+                if b.get("typ") == "tuya":
+                    if not tuya_access_id or not tuya_access_secret:
+                        st.error("Saknar `tuya_access_id` eller `tuya_access_secret` i secrets.")
+                        st.stop()
+                    device_id = st.secrets.get(b["tuya_device_id_secret"], b.get("tuya_default_device_id", ""))
+                    nytt_lage = not ar_pa
+                    tuya_styr_enhet(tuya_access_id, tuya_access_secret, tuya_region, device_id, nytt_lage)
+                    st.session_state[state_key] = nytt_lage
                 else:
-                    if not ar_pa:
-                        if not pa_enhet or not pa_enhet.get("id"):
-                            forslag = _liknande_namn(alla_enheter, b["pa_namn"])
-                            extra = f" Liknande i Homey: {', '.join(forslag)}." if forslag else ""
-                            st.error(f"Hittade inte '{b['pa_namn']}' i Homey Pro.{extra}")
-                            st.stop()
-                        tryck_knapp(homey_id, homey_token, pa_enhet["id"], pa_enhet["capability"], True)
-                        st.session_state[state_key] = True
-                    else:
-                        av_kandidater = [b["av_namn"], *b.get("av_kandidater", [])]
-                        av_enhet = _hitta_enhet(alla_enheter, *av_kandidater)
-                        flow_av = st.secrets.get(b["flow_av_secret"])
-                        if av_enhet and av_enhet.get("id"):
-                            av_val = False if av_enhet["capability"] == "onoff" else True
-                            tryck_knapp(homey_id, homey_token, av_enhet["id"], av_enhet["capability"], av_val)
-                        elif flow_av:
-                            trigga_flow(homey_id, homey_token, flow_av)
-                        elif b.get("toggle_fallback") and pa_enhet and pa_enhet.get("id"):
-                            av_val = False if pa_enhet["capability"] == "onoff" else True
-                            tryck_knapp(homey_id, homey_token, pa_enhet["id"], pa_enhet["capability"], av_val)
+                    pa_kandidater = [b["pa_namn"], *b.get("pa_kandidater", []), b["etikett"].lower()]
+                    pa_enhet = _hitta_enhet(alla_enheter, *pa_kandidater)
+                    if b.get("har_dimmer"):
+                        if not ar_pa:
+                            if not pa_enhet or not pa_enhet.get("id"):
+                                forslag = _liknande_namn(alla_enheter, b["pa_namn"])
+                                extra = f" Liknande i Homey: {', '.join(forslag)}." if forslag else ""
+                                st.error(f"Hittade inte '{b['pa_namn']}' i Homey Pro.{extra}")
+                                st.stop()
+                            tryck_knapp(homey_id, homey_token, pa_enhet["id"], pa_enhet["capability"], True)
+                            st.session_state[state_key] = True
+                            st.session_state[dim_open_key] = True
                         else:
-                            forslag = _liknande_namn(alla_enheter, b["av_namn"])
-                            extra = f" Liknande i Homey: {', '.join(forslag)}." if forslag else ""
-                            st.warning(
-                                f"Ingen '{b['av_namn']}' hittades (testade: {', '.join(av_kandidater)}).{extra} "
-                                f"Lägg till den i Homey eller ange `{b['flow_av_secret']}` i secrets."
-                            )
-                            st.stop()
-                        st.session_state[state_key] = False
+                            st.session_state[dim_open_key] = not st.session_state[dim_open_key]
+                    else:
+                        if not ar_pa:
+                            if not pa_enhet or not pa_enhet.get("id"):
+                                forslag = _liknande_namn(alla_enheter, b["pa_namn"])
+                                extra = f" Liknande i Homey: {', '.join(forslag)}." if forslag else ""
+                                st.error(f"Hittade inte '{b['pa_namn']}' i Homey Pro.{extra}")
+                                st.stop()
+                            tryck_knapp(homey_id, homey_token, pa_enhet["id"], pa_enhet["capability"], True)
+                            st.session_state[state_key] = True
+                        else:
+                            av_kandidater = [b["av_namn"], *b.get("av_kandidater", [])]
+                            av_enhet = _hitta_enhet(alla_enheter, *av_kandidater)
+                            flow_av = st.secrets.get(b["flow_av_secret"])
+                            if av_enhet and av_enhet.get("id"):
+                                av_val = False if av_enhet["capability"] == "onoff" else True
+                                tryck_knapp(homey_id, homey_token, av_enhet["id"], av_enhet["capability"], av_val)
+                            elif flow_av:
+                                trigga_flow(homey_id, homey_token, flow_av)
+                            elif b.get("toggle_fallback") and pa_enhet and pa_enhet.get("id"):
+                                av_val = False if pa_enhet["capability"] == "onoff" else True
+                                tryck_knapp(homey_id, homey_token, pa_enhet["id"], pa_enhet["capability"], av_val)
+                            else:
+                                forslag = _liknande_namn(alla_enheter, b["av_namn"])
+                                extra = f" Liknande i Homey: {', '.join(forslag)}." if forslag else ""
+                                st.warning(
+                                    f"Ingen '{b['av_namn']}' hittades (testade: {', '.join(av_kandidater)}).{extra} "
+                                    f"Lägg till den i Homey eller ange `{b['flow_av_secret']}` i secrets."
+                                )
+                                st.stop()
+                            st.session_state[state_key] = False
                 st.rerun()
             except Exception as exc:
                 st.error(f"Kunde inte ändra status: {type(exc).__name__}: {exc}")
