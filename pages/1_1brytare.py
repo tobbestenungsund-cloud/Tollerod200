@@ -86,6 +86,17 @@ BRYTARE = [
         "toggle_fallback": True,
         "har_dimmer": True,
     },
+    {
+        "nyckel": "trappa",
+        "etikett": "Trappa",
+        "pa_namn": "lampa trappa på",
+        "pa_kandidater": ["lampa trappa på", "trappa på", "trappa"],
+        "av_namn": "lampa trappa av",
+        "av_kandidater": ["lampa trappa av", "trappa av"],
+        "flow_av_secret": "homey_flow_trappa_av",
+        "toggle_fallback": True,
+        "har_dimmer": False,
+    },
 ]
 
 
