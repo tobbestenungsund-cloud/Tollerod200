@@ -61,7 +61,7 @@ def _homey_headers(token: str) -> dict:
 
 
 @st.cache_data(ttl=15)
-def hamta_enhet(homey_id: str, token: str, malnamn: str = "lampa matbord på") -> dict | None:
+def hamta_matbord_enheter(homey_id: str, token: str) -> dict[str, dict]:
     resp = requests.get(
         f"https://{homey_id}.connect.athom.com/api/manager/devices/device",
         headers=_homey_headers(token),
@@ -70,17 +70,16 @@ def hamta_enhet(homey_id: str, token: str, malnamn: str = "lampa matbord på") -
     resp.raise_for_status()
     data = resp.json()
     devices = list(data.values()) if isinstance(data, dict) else data
+    resultat = {}
     for dev in devices:
-        namn = (dev.get("name") or "").strip()
-        if namn.lower() == malnamn.lower():
-            caps = dev.get("capabilities") or []
-            cap_val = "button.command_0" if "button.command_0" in caps else (caps[0] if caps else "onoff")
-            return {
-                "id": dev.get("id"),
-                "name": namn,
-                "capability": cap_val,
-            }
-    return None
+        namn = (dev.get("name") or "").strip().lower()
+        caps = dev.get("capabilities") or []
+        cap_val = "button.command_0" if "button.command_0" in caps else (caps[0] if caps else "onoff")
+        if namn == "lampa matbord på":
+            resultat["pa"] = {"id": dev.get("id"), "name": dev.get("name"), "capability": cap_val}
+        elif namn == "lampa matbord av":
+            resultat["av"] = {"id": dev.get("id"), "name": dev.get("name"), "capability": cap_val}
+    return resultat
 
 
 def tryck_knapp(homey_id: str, token: str, device_id: str, capability: str) -> None:
@@ -91,7 +90,15 @@ def tryck_knapp(homey_id: str, token: str, device_id: str, capability: str) -> N
         timeout=10,
     )
     resp.raise_for_status()
-    hamta_enhet.clear()
+
+
+def trigga_flow(homey_id: str, token: str, flow_id: str) -> None:
+    resp = requests.post(
+        f"https://{homey_id}.connect.athom.com/api/manager/flow/flow/{flow_id}/trigger",
+        headers={**_homey_headers(token), "Content-Type": "application/json"},
+        timeout=10,
+    )
+    resp.raise_for_status()
 
 
 st.title("Brytare")
@@ -104,30 +111,48 @@ homey_id = st.secrets["homey_id"]
 homey_token = st.secrets["homey_token"]
 
 try:
-    enhet = hamta_enhet(homey_id, homey_token, "Lampa matbord på")
+    enheter = hamta_matbord_enheter(homey_id, homey_token)
 except Exception as exc:
-    st.error(f"Kunde inte hämta enhet från Homey Pro: {type(exc).__name__}: {exc}")
-    st.stop()
-
-if not enhet or not enhet.get("id"):
-    st.warning("Hittade inte 'Lampa matbord på' i Homey Pro.")
+    st.error(f"Kunde inte hämta enheter från Homey Pro: {type(exc).__name__}: {exc}")
     st.stop()
 
 st.session_state.setdefault("matbord_pa", False)
 ar_pa = st.session_state.matbord_pa
 
-kol_bild, kol_info = st.columns([1, 4], vertical_alignment="center")
+kol_pa, kol_av, kol_status = st.columns([1, 1, 3], vertical_alignment="center")
 
-with kol_bild:
-    st.image(_lampa_bild_data_uri(ar_pa), width=84)
-    if st.button("PÅ / AV", key="toggle_matbord", use_container_width=True):
+with kol_pa:
+    st.image(_lampa_bild_data_uri(True), width=84)
+    if st.button("Sätt PÅ", key="btn_matbord_pa", use_container_width=True):
+        pa_enhet = enheter.get("pa")
+        if not pa_enhet or not pa_enhet.get("id"):
+            st.error("Hittade inte 'Lampa matbord på' i Homey Pro.")
+        else:
+            try:
+                tryck_knapp(homey_id, homey_token, pa_enhet["id"], pa_enhet["capability"])
+                st.session_state.matbord_pa = True
+                st.rerun()
+            except Exception as exc:
+                st.error(f"Kunde inte slå på: {type(exc).__name__}: {exc}")
+
+with kol_av:
+    st.image(_lampa_bild_data_uri(False), width=84)
+    if st.button("Slå AV", key="btn_matbord_av", use_container_width=True):
+        av_enhet = enheter.get("av")
+        flow_av = st.secrets.get("homey_flow_matbord_av")
         try:
-            tryck_knapp(homey_id, homey_token, enhet["id"], enhet["capability"])
-            st.session_state.matbord_pa = not ar_pa
+            if av_enhet and av_enhet.get("id"):
+                tryck_knapp(homey_id, homey_token, av_enhet["id"], av_enhet["capability"])
+            elif flow_av:
+                trigga_flow(homey_id, homey_token, flow_av)
+            else:
+                st.warning("Ingen 'Lampa matbord av' hittades. Lägg till den i Homey eller ange `homey_flow_matbord_av` i secrets.")
+                st.stop()
+            st.session_state.matbord_pa = False
             st.rerun()
         except Exception as exc:
-            st.error(f"Kunde inte skicka kommando: {type(exc).__name__}: {exc}")
+            st.error(f"Kunde inte slå av: {type(exc).__name__}: {exc}")
 
-with kol_info:
-    st.subheader(enhet["name"])
+with kol_status:
+    st.subheader("Matbord")
     st.write(f"Senaste läge: **{'PÅ' if ar_pa else 'AV'}**")
