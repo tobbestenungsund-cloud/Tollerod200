@@ -8,18 +8,6 @@ st.markdown(
     """
     <style>
     [data-testid="stSidebarNav"] { display: none; }
-    div[data-testid="stImage"] > img {
-        cursor: pointer;
-        border-radius: 12px;
-        padding: 6px;
-        border: 1px solid #ddd;
-        background: #fafafa;
-        transition: transform 0.12s ease, box-shadow 0.12s ease;
-    }
-    div[data-testid="stImage"] > img:hover {
-        transform: scale(1.04);
-        box-shadow: 0 4px 12px rgba(0, 0, 0, 0.12);
-    }
     </style>
     """,
     unsafe_allow_html=True,
@@ -73,7 +61,7 @@ def _homey_headers(token: str) -> dict:
 
 
 @st.cache_data(ttl=15)
-def hamta_matbord_enheter(homey_id: str, token: str) -> list[dict]:
+def hamta_homey_enheter(homey_id: str, token: str) -> list[dict]:
     resp = requests.get(
         f"https://{homey_id}.connect.athom.com/api/manager/devices/device",
         headers=_homey_headers(token),
@@ -82,21 +70,22 @@ def hamta_matbord_enheter(homey_id: str, token: str) -> list[dict]:
     resp.raise_for_status()
     data = resp.json()
     devices = list(data.values()) if isinstance(data, dict) else data
-    traffar = []
+    enheter = []
     for dev in devices:
         namn = (dev.get("name") or "").strip()
-        if "matbord" in namn.lower():
-            caps = dev.get("capabilitiesObj") or {}
-            onoff = caps.get("onoff") or {}
-            traffar.append(
-                {
-                    "id": dev.get("id"),
-                    "name": namn,
-                    "onoff": bool(onoff.get("value", False)),
-                    "has_onoff": "onoff" in (dev.get("capabilities") or []) or "onoff" in caps,
-                }
-            )
-    return traffar
+        caps = dev.get("capabilitiesObj") or {}
+        cap_lista = dev.get("capabilities") or []
+        har_onoff = "onoff" in cap_lista or "onoff" in caps
+        onoff_val = (caps.get("onoff") or {}).get("value")
+        enheter.append(
+            {
+                "id": dev.get("id"),
+                "name": namn or "(Namnlös)",
+                "onoff": bool(onoff_val) if onoff_val is not None else False,
+                "has_onoff": har_onoff,
+            }
+        )
+    return enheter
 
 
 def satt_onoff(homey_id: str, token: str, device_id: str, tillstand: bool) -> None:
@@ -107,7 +96,7 @@ def satt_onoff(homey_id: str, token: str, device_id: str, tillstand: bool) -> No
         timeout=10,
     )
     resp.raise_for_status()
-    hamta_matbord_enheter.clear()
+    hamta_homey_enheter.clear()
 
 
 st.title("Brytare")
@@ -120,53 +109,48 @@ homey_id = st.secrets["homey_id"]
 homey_token = st.secrets["homey_token"]
 
 try:
-    enheter = hamta_matbord_enheter(homey_id, homey_token)
+    alla_enheter = hamta_homey_enheter(homey_id, homey_token)
 except Exception as exc:
-    st.error(f"Kunde inte hämta enheter från Homey Pro: {type(exc).__name__}")
+    st.error(f"Kunde inte hämta enheter från Homey Pro: {type(exc).__name__}: {exc}")
     st.stop()
 
-if not enheter:
-    st.info("Hittade ingen enhet med 'matbord' i namnet i Homey Pro.")
+matbord_enheter = [
+    e for e in alla_enheter if "matbord" in e["name"].lower() and e["has_onoff"] and e["id"]
+]
+
+if not matbord_enheter:
+    st.warning("Hittade ingen brytare med 'matbord' i namnet.")
+    with st.expander("Visa alla enheter från Homey"):
+        for e in alla_enheter:
+            st.write(f"- {e['name']} (onoff: {e['has_onoff']})")
     st.stop()
 
-for enhet in enheter:
-    if not enhet["has_onoff"] or not enhet["id"]:
-        continue
-
+for enhet in matbord_enheter:
     ar_pa = enhet["onoff"]
     kol_bild, kol_info = st.columns([1, 4], vertical_alignment="center")
 
     with kol_bild:
-        st.image(
-            _lampa_bild_data_uri(ar_pa),
-            width=84,
-            caption="Klicka för På/Av",
-        )
-        if st.button(
-            "Växla",
-            key=f"toggle_{enhet['id']}",
-            use_container_width=True,
-        ):
+        st.image(_lampa_bild_data_uri(ar_pa), width=84)
+        if st.button("Växla", key=f"toggle_{enhet['id']}", use_container_width=True):
             try:
                 satt_onoff(homey_id, homey_token, enhet["id"], not ar_pa)
                 st.rerun()
             except Exception as exc:
-                st.error(f"Kunde inte ändra status: {type(exc).__name__}")
+                st.error(f"Kunde inte ändra status: {type(exc).__name__}: {exc}")
 
     with kol_info:
         st.subheader(enhet["name"])
-        status_text = "PÅ" if ar_pa else "AV"
-        st.write(f"Status: **{status_text}**")
+        st.write(f"Status: **{'PÅ' if ar_pa else 'AV'}**")
         k1, k2 = st.columns(2)
         if k1.button("På", key=f"on_{enhet['id']}", use_container_width=True):
             try:
                 satt_onoff(homey_id, homey_token, enhet["id"], True)
                 st.rerun()
             except Exception as exc:
-                st.error(f"Kunde inte slå på: {type(exc).__name__}")
+                st.error(f"Kunde inte slå på: {type(exc).__name__}: {exc}")
         if k2.button("Av", key=f"off_{enhet['id']}", use_container_width=True):
             try:
                 satt_onoff(homey_id, homey_token, enhet["id"], False)
                 st.rerun()
             except Exception as exc:
-                st.error(f"Kunde inte slå av: {type(exc).__name__}")
+                st.error(f"Kunde inte slå av: {type(exc).__name__}: {exc}")
