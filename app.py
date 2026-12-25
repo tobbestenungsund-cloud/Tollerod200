@@ -7,7 +7,7 @@ st.set_page_config(
     initial_sidebar_state="expanded",
 )
 
-# Dölj den automatiska sidomenyn (app, el, lankar)
+# Dölj den automatiska sidomenyn (app, el, lankar, ekonomi)
 st.markdown(
     """
     <style>
@@ -101,10 +101,12 @@ with st.sidebar:
     if st.button("Länkar", use_container_width=True):
         st.switch_page("pages/2_lankar.py")
 
+    if st.button("Ekonomi", use_container_width=True):
+        st.switch_page("pages/5_ekonomi.py")
+
     st.divider()
 
     if "app_password" in st.secrets:
         if st.button("Logga ut", use_container_width=True):
             st.session_state.authenticated = False
             st.rerun()
-
