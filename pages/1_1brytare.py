@@ -623,6 +623,8 @@ for rum_namn, rum_brytare in rum_grupper.items():
                                     tryck_knapp(homey_id, homey_token, av_enhet["id"], av_enhet["capability"], av_val)
                                 elif flow_av:
                                     trigga_flow(homey_id, homey_token, flow_av)
+                                elif pa_enhet and pa_enhet.get("id") and pa_enhet["capability"] == "onoff":
+                                    tryck_knapp(homey_id, homey_token, pa_enhet["id"], "onoff", False)
                                 elif b.get("toggle_fallback") and pa_enhet and pa_enhet.get("id"):
                                     av_val = False if pa_enhet["capability"] == "onoff" else True
                                     tryck_knapp(homey_id, homey_token, pa_enhet["id"], pa_enhet["capability"], av_val)
