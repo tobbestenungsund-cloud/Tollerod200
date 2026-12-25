@@ -126,28 +126,19 @@ except Exception as exc:
     st.error(f"Kunde inte hämta temperatur från Open-Meteo: {type(exc).__name__}")
     df_temp = pd.DataFrame(columns=["Medeltemp (°C)"])
 
-col_el, col_temp = st.columns(2)
-
-with col_el:
-    st.markdown("**Elförbrukning (kWh/dag)**")
-    if df_vecka.empty:
-        st.info("Ingen förbrukningsdata hittades för senaste veckan.")
-    else:
-        st.bar_chart(df_vecka["kWh"], height=300)
-        st.metric("Totalt senaste 7 dagarna", f"{df_vecka['kWh'].sum():.1f} kWh")
-
-with col_temp:
-    st.markdown("**Medeltemperatur i Tolleröd (°C)**")
-    if df_temp.empty:
-        st.info("Ingen temperaturdata hittades från Open-Meteo.")
-    else:
-        st.line_chart(df_temp["Medeltemp (°C)"], height=300)
-        st.metric("Snittemperatur senaste 7 dagarna", f"{df_temp['Medeltemp (°C)'].mean():.1f} °C")
-
-st.divider()
-st.subheader("Veckoöversikt (tabell)")
 df_sammanslagen = df_vecka.join(df_temp, how="outer").sort_index()
-if not df_sammanslagen.empty:
-    st.dataframe(df_sammanslagen, use_container_width=True)
+
+if df_sammanslagen.empty:
+    st.info("Ingen data hittades att visa.")
 else:
-    st.info("Ingen data att visa i tabellen.")
+    st.line_chart(df_sammanslagen, height=380)
+
+    c1, c2 = st.columns(2)
+    if not df_vecka.empty:
+        c1.metric("Totalt senaste 7 dagarna", f"{df_vecka['kWh'].sum():.1f} kWh")
+    if not df_temp.empty:
+        c2.metric("Snittemperatur senaste 7 dagarna", f"{df_temp['Medeltemp (°C)'].mean():.1f} °C")
+
+    st.divider()
+    st.subheader("Veckoöversikt (tabell)")
+    st.dataframe(df_sammanslagen, use_container_width=True)
