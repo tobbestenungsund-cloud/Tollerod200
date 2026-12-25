@@ -41,11 +41,11 @@ def _matbord_knapp_data_uri(ar_pa: bool) -> str:
         lampa_fyll = "#fffbe6"
         glod_fyll = "#ffd000"
         stralar = """
-          <line x1="100" y1="24" x2="100" y2="42" stroke="#ffffff" stroke-width="5.5" stroke-linecap="round"/>
-          <line x1="48" y1="44" x2="61" y2="57" stroke="#ffffff" stroke-width="5.5" stroke-linecap="round"/>
-          <line x1="152" y1="44" x2="139" y2="57" stroke="#ffffff" stroke-width="5.5" stroke-linecap="round"/>
-          <line x1="34" y1="96" x2="52" y2="96" stroke="#ffffff" stroke-width="5.5" stroke-linecap="round"/>
-          <line x1="148" y1="96" x2="166" y2="96" stroke="#ffffff" stroke-width="5.5" stroke-linecap="round"/>
+          <line x1="100" y1="20" x2="100" y2="36" stroke="#ffffff" stroke-width="5" stroke-linecap="round"/>
+          <line x1="52" y1="38" x2="64" y2="50" stroke="#ffffff" stroke-width="5" stroke-linecap="round"/>
+          <line x1="148" y1="38" x2="136" y2="50" stroke="#ffffff" stroke-width="5" stroke-linecap="round"/>
+          <line x1="38" y1="84" x2="54" y2="84" stroke="#ffffff" stroke-width="5" stroke-linecap="round"/>
+          <line x1="146" y1="84" x2="162" y2="84" stroke="#ffffff" stroke-width="5" stroke-linecap="round"/>
         """
     else:
         ring_grad_start = "#d4d7dd"
@@ -71,11 +71,13 @@ def _matbord_knapp_data_uri(ar_pa: bool) -> str:
       <circle cx="100" cy="100" r="94" fill="url(#ringGrad)" stroke="#555" stroke-width="2"/>
       <circle cx="100" cy="100" r="82" fill="url(#faceGrad)" stroke="#1b264f" stroke-width="3"/>
       {stralar}
-      <path d="M74 96 C74 70, 126 70, 126 96 C126 113, 115 121, 113 133 L87 133 C85 121, 74 113, 74 96 Z"
+      <path d="M77 84 C77 62, 123 62, 123 84 C123 99, 113 106, 111 116 L89 116 C87 106, 77 99, 77 84 Z"
             fill="{lampa_fyll}" stroke="#1b264f" stroke-width="3.5" stroke-linejoin="round"/>
-      <circle cx="100" cy="100" r="11" fill="{glod_fyll}"/>
-      <rect x="87" y="138" width="26" height="9" rx="3" fill="#dfe3ea" stroke="#1b264f" stroke-width="2.5"/>
-      <rect x="91" y="150" width="18" height="7" rx="2" fill="#9aa0a6"/>
+      <circle cx="100" cy="87" r="9" fill="{glod_fyll}"/>
+      <rect x="88" y="120" width="24" height="8" rx="3" fill="#dfe3ea" stroke="#1b264f" stroke-width="2.5"/>
+      <rect x="92" y="130" width="16" height="6" rx="2" fill="#9aa0a6"/>
+      <text x="100" y="160" text-anchor="middle" font-family="sans-serif"
+            font-size="20" font-weight="700" fill="#ffffff">Matbord</text>
     </svg>
     """.strip()
     b64 = base64.b64encode(svg.encode("utf-8")).decode("ascii")
