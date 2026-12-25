@@ -252,13 +252,12 @@ def hamta_tuya_token():
     return r.json()["result"]["access_token"]
 
 
-def styr_tuya_enhet(paa: bool):
+def styr_tuya_enhet(device_id: str, paa: bool):
     aid = st.secrets["tuya_access_id"]
     sec = st.secrets["tuya_access_secret"]
     ep = st.secrets["tuya_endpoint"].rstrip("/")
-    did = st.secrets["tuya_device_id"]
     token = hamta_tuya_token()
-    path = f"/v1.0/iot-03/devices/{did}/commands"
+    path = f"/v1.0/iot-03/devices/{device_id}/commands"
     body = json.dumps({"commands": [{"code": "switch_1", "value": paa}]})
     t, sign = _tuya_sign(aid, sec, "POST", path, body, token)
     r = requests.post(
@@ -355,19 +354,28 @@ def visa_energi():
 visa_energi()
 
 st.divider()
-st.subheader("Tuya – inne tollerod")
-b1, b2 = st.columns(2)
-with b1:
-    if st.button("Slå PÅ", use_container_width=True):
-        try:
-            res = styr_tuya_enhet(True)
-            st.success(f"Skickat PÅ: {res.get('success')}")
-        except Exception as e:
-            st.error(f"Fel: {e}")
-with b2:
-    if st.button("Slå AV", use_container_width=True):
-        try:
-            res = styr_tuya_enhet(False)
-            st.success(f"Skickat AV: {res.get('success')}")
-        except Exception as e:
-            st.error(f"Fel: {e}")
+st.subheader("Tuya – Brytare")
+
+tuya_enheter = [
+    {"namn": "inne tollerod", "id": "bf7e8c7a271e7fb013f3pg"},
+    {"namn": "Murbelysning", "id": "bfe55fxfyqerwvax"},
+]
+
+for enhet in tuya_enheter:
+    c1, c2, c3 = st.columns([2, 1, 1])
+    with c1:
+        st.write(f"**{enhet['namn']}**")
+    with c2:
+        if st.button("PÅ", key=f"on_{enhet['id']}", use_container_width=True):
+            try:
+                res = styr_tuya_enhet(enhet["id"], True)
+                st.success(f"{enhet['namn']} PÅ: {res.get('success')}")
+            except Exception as e:
+                st.error(f"Fel: {e}")
+    with c3:
+        if st.button("AV", key=f"off_{enhet['id']}", use_container_width=True):
+            try:
+                res = styr_tuya_enhet(enhet["id"], False)
+                st.success(f"{enhet['namn']} AV: {res.get('success')}")
+            except Exception as e:
+                st.error(f"Fel: {e}")
