@@ -91,7 +91,12 @@ def hamta_tibber_vecka(token: str) -> pd.DataFrame:
                         }
                     )
             if rader:
-                return pd.DataFrame(rader).sort_values("Datum").set_index("Datum")
+                return (
+                    pd.DataFrame(rader)
+                    .drop_duplicates(subset=["Datum"], keep="last")
+                    .sort_values("Datum")
+                    .set_index("Datum")
+                )
     return pd.DataFrame(columns=["Elförbrukning (kWh)", "Kostnad (kr)", "Medelpris (kr/kWh)"])
 
 
@@ -116,7 +121,12 @@ def hamta_open_meteo_vecka(lat: float = 57.90, lon: float = 12.06) -> pd.DataFra
         if datum and isinstance(temp, (int, float)):
             rader.append({"Datum": str(datum), "Medeltemp (°C)": float(temp)})
     if rader:
-        return pd.DataFrame(rader).sort_values("Datum").set_index("Datum")
+        return (
+            pd.DataFrame(rader)
+            .drop_duplicates(subset=["Datum"], keep="last")
+            .sort_values("Datum")
+            .set_index("Datum")
+        )
     return pd.DataFrame(columns=["Medeltemp (°C)"])
 
 
@@ -180,7 +190,7 @@ def zaptec_hamta_data(username: str, password: str, charger_id: str = "") -> tup
                 effekt_w = 0.0
             break
 
-    # Hämta upp till 100 laddsessioner för vecko- och månadsstatistik
+    # Hämta upp till 100 laddsessioner och konvertera tider till svensk tidszon
     r_hist = requests.get(
         "https://api.zaptec.com/api/chargehistory",
         params={"ChargerId": charger_id, "DetailLevel": 0, "PageSize": 100},
@@ -195,14 +205,19 @@ def zaptec_hamta_data(username: str, password: str, charger_id: str = "") -> tup
         slut_raw = s.get("EndDateTime", "")
         energi = s.get("Energy")
         if start_raw and isinstance(energi, (int, float)):
-            rader.append(
-                {
-                    "Start": str(start_raw)[:16].replace("T", " "),
-                    "Slut": str(slut_raw)[:16].replace("T", " "),
-                    "Datum": str(start_raw)[:10],
-                    "Energi (kWh)": float(energi),
-                }
-            )
+            start_dt = pd.to_datetime(start_raw, utc=True, errors="coerce")
+            slut_dt = pd.to_datetime(slut_raw, utc=True, errors="coerce")
+            if pd.notna(start_dt):
+                start_lokal = start_dt.tz_convert("Europe/Stockholm")
+                slut_lokal = slut_dt.tz_convert("Europe/Stockholm") if pd.notna(slut_dt) else None
+                rader.append(
+                    {
+                        "Start": start_lokal.strftime("%Y-%m-%d %H:%M"),
+                        "Slut": slut_lokal.strftime("%Y-%m-%d %H:%M") if slut_lokal is not None else "",
+                        "Datum": start_lokal.strftime("%Y-%m-%d"),
+                        "Energi (kWh)": float(energi),
+                    }
+                )
     df_hist = pd.DataFrame(rader)
     info = {
         "name": charger_name,
