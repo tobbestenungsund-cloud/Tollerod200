@@ -4,15 +4,6 @@ import streamlit as st
 
 st.set_page_config(page_title="Brytare – Eva o Torbjörn", layout="wide")
 
-st.markdown(
-    """
-    <style>
-    [data-testid="stSidebarNav"] { display: none; }
-    </style>
-    """,
-    unsafe_allow_html=True,
-)
-
 if "app_password" in st.secrets:
     st.session_state.setdefault("authenticated", False)
     if not st.session_state.authenticated:
@@ -41,7 +32,7 @@ with st.sidebar:
         st.switch_page("2_lankar.py")
 
 
-def _matbord_knapp_svg(ar_pa: bool) -> str:
+def _matbord_knapp_data_uri(ar_pa: bool) -> str:
     if ar_pa:
         ring_grad_start = "#f2d06b"
         ring_grad_end = "#b58918"
@@ -50,13 +41,12 @@ def _matbord_knapp_svg(ar_pa: bool) -> str:
         lampa_fyll = "#fffbe6"
         glod_fyll = "#ffd000"
         stralar = """
-          <line x1="100" y1="24" x2="100" y2="42" stroke="#ffffff" stroke-width="5" stroke-linecap="round"/>
-          <line x1="48" y1="44" x2="61" y2="57" stroke="#ffffff" stroke-width="5" stroke-linecap="round"/>
-          <line x1="152" y1="44" x2="139" y2="57" stroke="#ffffff" stroke-width="5" stroke-linecap="round"/>
-          <line x1="34" y1="92" x2="52" y2="92" stroke="#ffffff" stroke-width="5" stroke-linecap="round"/>
-          <line x1="148" y1="92" x2="166" y2="92" stroke="#ffffff" stroke-width="5" stroke-linecap="round"/>
+          <line x1="100" y1="24" x2="100" y2="42" stroke="#ffffff" stroke-width="5.5" stroke-linecap="round"/>
+          <line x1="48" y1="44" x2="61" y2="57" stroke="#ffffff" stroke-width="5.5" stroke-linecap="round"/>
+          <line x1="152" y1="44" x2="139" y2="57" stroke="#ffffff" stroke-width="5.5" stroke-linecap="round"/>
+          <line x1="34" y1="96" x2="52" y2="96" stroke="#ffffff" stroke-width="5.5" stroke-linecap="round"/>
+          <line x1="148" y1="96" x2="166" y2="96" stroke="#ffffff" stroke-width="5.5" stroke-linecap="round"/>
         """
-        etikett = "PÅ"
     else:
         ring_grad_start = "#d4d7dd"
         ring_grad_end = "#7b818c"
@@ -65,10 +55,9 @@ def _matbord_knapp_svg(ar_pa: bool) -> str:
         lampa_fyll = "#eef2ff"
         glod_fyll = "#9aa7c7"
         stralar = ""
-        etikett = "AV"
 
     svg = f"""
-    <svg xmlns="http://www.w3.org/2000/svg" width="180" height="180" viewBox="0 0 200 200">
+    <svg xmlns="http://www.w3.org/2000/svg" width="200" height="200" viewBox="0 0 200 200">
       <defs>
         <linearGradient id="ringGrad" x1="0" y1="0" x2="1" y2="1">
           <stop offset="0%" stop-color="{ring_grad_start}"/>
@@ -82,13 +71,11 @@ def _matbord_knapp_svg(ar_pa: bool) -> str:
       <circle cx="100" cy="100" r="94" fill="url(#ringGrad)" stroke="#555" stroke-width="2"/>
       <circle cx="100" cy="100" r="82" fill="url(#faceGrad)" stroke="#1b264f" stroke-width="3"/>
       {stralar}
-      <path d="M76 96 C76 74, 124 74, 124 96 C124 111, 114 118, 112 128 L88 128 C86 118, 76 111, 76 96 Z"
+      <path d="M74 96 C74 70, 126 70, 126 96 C126 113, 115 121, 113 133 L87 133 C85 121, 74 113, 74 96 Z"
             fill="{lampa_fyll}" stroke="#1b264f" stroke-width="3.5" stroke-linejoin="round"/>
-      <circle cx="100" cy="99" r="10" fill="{glod_fyll}"/>
-      <rect x="88" y="132" width="24" height="8" rx="3" fill="#dfe3ea" stroke="#1b264f" stroke-width="2.5"/>
-      <rect x="92" y="142" width="16" height="6" rx="2" fill="#9aa0a6"/>
-      <text x="100" y="172" text-anchor="middle" font-family="sans-serif"
-            font-size="18" font-weight="700" fill="#ffffff">{etikett}</text>
+      <circle cx="100" cy="100" r="11" fill="{glod_fyll}"/>
+      <rect x="87" y="138" width="26" height="9" rx="3" fill="#dfe3ea" stroke="#1b264f" stroke-width="2.5"/>
+      <rect x="91" y="150" width="18" height="7" rx="2" fill="#9aa0a6"/>
     </svg>
     """.strip()
     b64 = base64.b64encode(svg.encode("utf-8")).decode("ascii")
@@ -157,41 +144,71 @@ except Exception as exc:
 
 st.session_state.setdefault("matbord_pa", False)
 ar_pa = st.session_state.matbord_pa
+knapp_bild = _matbord_knapp_data_uri(ar_pa)
+
+st.markdown(
+    f"""
+    <style>
+    [data-testid="stSidebarNav"] {{ display: none; }}
+    .st-key-matbord_rund_knapp button {{
+        width: 170px !important;
+        height: 170px !important;
+        min-height: 170px !important;
+        border-radius: 50% !important;
+        padding: 0 !important;
+        border: none !important;
+        background-color: transparent !important;
+        background-image: url("{knapp_bild}") !important;
+        background-size: cover !important;
+        background-position: center !important;
+        box-shadow: 0 6px 16px rgba(0, 0, 0, 0.2) !important;
+        color: transparent !important;
+        transition: transform 0.12s ease !important;
+    }}
+    .st-key-matbord_rund_knapp button:hover {{
+        transform: scale(1.04) !important;
+    }}
+    .st-key-matbord_rund_knapp button:active {{
+        transform: scale(0.96) !important;
+    }}
+    .st-key-matbord_rund_knapp button * {{
+        color: transparent !important;
+    }}
+    </style>
+    """,
+    unsafe_allow_html=True,
+)
 
 kol_knapp, kol_info = st.columns([1, 4], vertical_alignment="center")
 
 with kol_knapp:
-    st.image(_matbord_knapp_svg(ar_pa), width=150)
-    knapp_text = "Slå AV" if ar_pa else "Sätt PÅ"
-    if st.button(knapp_text, key="toggle_matbord", use_container_width=True):
-        try:
-            if not ar_pa:
-                pa_enhet = enheter.get("pa")
-                if not pa_enhet or not pa_enhet.get("id"):
-                    st.error("Hittade inte 'Lampa matbord på' i Homey Pro.")
-                    st.stop()
-                tryck_knapp(homey_id, homey_token, pa_enhet["id"], pa_enhet["capability"])
-                st.session_state.matbord_pa = True
-                st.toast("Lampa matbord: PÅ")
+    klickad = st.button(" ", key="matbord_rund_knapp")
+
+if klickad:
+    try:
+        if not ar_pa:
+            pa_enhet = enheter.get("pa")
+            if not pa_enhet or not pa_enhet.get("id"):
+                st.error("Hittade inte 'Lampa matbord på' i Homey Pro.")
+                st.stop()
+            tryck_knapp(homey_id, homey_token, pa_enhet["id"], pa_enhet["capability"])
+            st.session_state.matbord_pa = True
+        else:
+            av_enhet = enheter.get("av")
+            flow_av = st.secrets.get("homey_flow_matbord_av")
+            if av_enhet and av_enhet.get("id"):
+                tryck_knapp(homey_id, homey_token, av_enhet["id"], av_enhet["capability"])
+            elif flow_av:
+                trigga_flow(homey_id, homey_token, flow_av)
             else:
-                av_enhet = enheter.get("av")
-                flow_av = st.secrets.get("homey_flow_matbord_av")
-                if av_enhet and av_enhet.get("id"):
-                    tryck_knapp(homey_id, homey_token, av_enhet["id"], av_enhet["capability"])
-                elif flow_av:
-                    trigga_flow(homey_id, homey_token, flow_av)
-                else:
-                    st.warning(
-                        "Ingen 'Lampa matbord av' hittades. Lägg till den i Homey eller ange `homey_flow_matbord_av` i secrets."
-                    )
-                    st.stop()
-                st.session_state.matbord_pa = False
-                st.toast("Lampa matbord: AV")
-            st.rerun()
-        except Exception as exc:
-            st.error(f"Kunde inte ändra status: {type(exc).__name__}: {exc}")
+                st.warning(
+                    "Ingen 'Lampa matbord av' hittades. Lägg till den i Homey eller ange `homey_flow_matbord_av` i secrets."
+                )
+                st.stop()
+            st.session_state.matbord_pa = False
+        st.rerun()
+    except Exception as exc:
+        st.error(f"Kunde inte ändra status: {type(exc).__name__}: {exc}")
 
 with kol_info:
     st.subheader("Lampa matbord")
-    st.write(f"Status: **{'PÅ' if ar_pa else 'AV'}**")
-    st.caption("Använd knappen under ikonen för att växla mellan på och av.")
