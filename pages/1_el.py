@@ -201,22 +201,29 @@ def hamta_tibber_data(token: str):
         df_idag = pd.DataFrame(rader) if rader else pd.DataFrame(columns=["Tid", "Pris (kr/kWh)", "Nivå"])
 
         dag_nodes = ((home.get("dag") or {}).get("nodes") or [])
+        dag_sorterad = sorted(
+            [n for n in dag_nodes if isinstance(n.get("consumption"), (int, float))],
+            key=lambda n: str(n.get("from", "")),
+        )
         igar_kwh = None
-        if len(dag_nodes) >= 1:
-            val = dag_nodes[0].get("consumption")
-            if isinstance(val, (int, float)):
-                igar_kwh = float(val)
+        if dag_sorterad:
+            igar_kwh = float(dag_sorterad[-1]["consumption"])
 
         manad_nodes = ((home.get("manad") or {}).get("nodes") or [])
+        manad_sorterad = sorted(
+            [n for n in manad_nodes if isinstance(n.get("consumption"), (int, float))],
+            key=lambda n: str(n.get("from", "")),
+        )
         forra_manaden_kwh = None
-        if len(manad_nodes) >= 1:
-            val = manad_nodes[0].get("consumption")
-            if isinstance(val, (int, float)):
-                forra_manaden_kwh = float(val)
+        manad_etikett = "Tibber"
+        if manad_sorterad:
+            senaste = manad_sorterad[-1]
+            forra_manaden_kwh = float(senaste["consumption"])
+            manad_etikett = f"Tibber ({str(senaste.get('from', ''))[:7]})"
 
         if pris is not None or igar_kwh is not None or forra_manaden_kwh is not None or not df_idag.empty:
-            return pris, valuta, igar_kwh, forra_manaden_kwh, df_idag
-    return None, None, None, None, pd.DataFrame(columns=["Tid", "Pris (kr/kWh)", "Nivå"])
+            return pris, valuta, igar_kwh, forra_manaden_kwh, manad_etikett, df_idag
+    return None, None, None, None, "Tibber", pd.DataFrame(columns=["Tid", "Pris (kr/kWh)", "Nivå"])
 
 
 @st.cache_data(ttl=55)
@@ -281,11 +288,12 @@ def visa_energi():
     pris_delta = "Tibber"
     igar_text = "Väntar på data"
     manad_text = "Väntar på data"
+    manad_etikett = "Tibber"
     df_idag = pd.DataFrame(columns=["Tid", "Pris (kr/kWh)", "Nivå"])
 
     if "tibber_token" in st.secrets:
         try:
-            total, currency, igar_kwh, forra_manaden_kwh, df_idag = hamta_tibber_data(
+            total, currency, igar_kwh, forra_manaden_kwh, manad_etikett, df_idag = hamta_tibber_data(
                 st.secrets["tibber_token"]
             )
             if total is not None:
@@ -302,7 +310,7 @@ def visa_energi():
     col1.metric("Husets effekt", effekt_text, effekt_delta)
     col2.metric("Aktuellt elpris", pris_text, pris_delta)
     col3.metric("Igår", igar_text, "Tibber")
-    col4.metric("Förra månaden", manad_text, "Tibber")
+    col4.metric("Förra månaden", manad_text, manad_etikett)
 
     st.divider()
 
