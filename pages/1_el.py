@@ -230,9 +230,7 @@ def hamta_homey_data(homey_id: str, token: str):
     return total_w, temperaturer, smhi_temp, smhi_text
 
 
-st.caption("Eva o Torbjörn")
-st.title("Tolleröd – Energi & Laddning")
-st.write("Välkomna till vår hemsida! Grunden är igång för Homey Pro, Homey Energy Dongle, Zaptec och Tibber.")
+st.title("Tolleröd")
 
 
 @st.fragment(run_every=60)
