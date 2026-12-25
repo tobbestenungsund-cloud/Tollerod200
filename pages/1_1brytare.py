@@ -284,8 +284,11 @@ for kol, b in zip(kolumner, BRYTARE):
                     elif b.get("toggle_fallback") and pa_enhet and pa_enhet.get("id"):
                         tryck_knapp(homey_id, homey_token, pa_enhet["id"], pa_enhet["capability"])
                     else:
+                        forslag = _liknande_namn(alla_enheter, b["av_namn"])
+                        extra = f" Liknande i Homey: {', '.join(forslag)}." if forslag else ""
                         st.warning(
-                            f"Ingen '{b['av_namn']}' hittades. Lägg till den i Homey eller ange `{b['flow_av_secret']}` i secrets."
+                            f"Ingen '{b['av_namn']}' hittades (testade: {', '.join(av_kandidater)}).{extra} "
+                            f"Lägg till den i Homey eller ange `{b['flow_av_secret']}` i secrets."
                         )
                         st.stop()
                     st.session_state[state_key] = False
@@ -294,4 +297,7 @@ for kol, b in zip(kolumner, BRYTARE):
                 st.error(f"Kunde inte ändra status: {type(exc).__name__}: {exc}")
 
 with st.expander("Visa enhetsnamn i Homey"):
+    if st.button("Uppdatera enhetslista"):
+        hamta_alla_enheter.clear()
+        st.rerun()
     st.write(sorted(alla_enheter.keys()))
