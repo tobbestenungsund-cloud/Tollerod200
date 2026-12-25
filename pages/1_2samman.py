@@ -163,7 +163,7 @@ def zaptec_hamta_data(username: str, password: str, charger_id: str = "") -> tup
         charger = r_charger.json()
         charger_name = charger.get("Name", "Zaptec")
 
-    # Hämta aktuell effekt (ObservationId 513 = TotalChargePower i W)
+    # Hämta aktuell effekt (StateId 513 = TotalChargePower i W)
     r_state = requests.get(
         f"https://api.zaptec.com/api/chargers/{charger_id}/state",
         headers=headers,
@@ -180,10 +180,10 @@ def zaptec_hamta_data(username: str, password: str, charger_id: str = "") -> tup
                 effekt_w = 0.0
             break
 
-    # Hämta laddhistorik (senaste sessionerna)
+    # Hämta upp till 100 laddsessioner för vecko- och månadsstatistik
     r_hist = requests.get(
         "https://api.zaptec.com/api/chargehistory",
-        params={"ChargerId": charger_id, "DetailLevel": 0, "PageSize": 20},
+        params={"ChargerId": charger_id, "DetailLevel": 0, "PageSize": 100},
         headers=headers,
         timeout=10,
     )
@@ -191,14 +191,15 @@ def zaptec_hamta_data(username: str, password: str, charger_id: str = "") -> tup
     sessions = r_hist.json().get("Data") or []
     rader = []
     for s in sessions:
-        start = str(s.get("StartDateTime", ""))[:16].replace("T", " ")
-        slut = str(s.get("EndDateTime", ""))[:16].replace("T", " ")
+        start_raw = s.get("StartDateTime", "")
+        slut_raw = s.get("EndDateTime", "")
         energi = s.get("Energy")
-        if isinstance(energi, (int, float)):
+        if start_raw and isinstance(energi, (int, float)):
             rader.append(
                 {
-                    "Start": start,
-                    "Slut": slut,
+                    "Start": str(start_raw)[:16].replace("T", " "),
+                    "Slut": str(slut_raw)[:16].replace("T", " "),
+                    "Datum": str(start_raw)[:10],
                     "Energi (kWh)": float(energi),
                 }
             )
@@ -232,6 +233,7 @@ except Exception as exc:
     df_temp = pd.DataFrame(columns=["Medeltemp (°C)"])
 
 df_sammanslagen = df_vecka.join(df_temp, how="outer").sort_index()
+snitt_pris = 0.0
 
 if df_sammanslagen.empty:
     st.info("Ingen data hittades att visa.")
@@ -337,13 +339,60 @@ else:
                 zc3.metric("Status", "Online" if z_info["online"] else "Offline")
 
             if not df_zaptec.empty:
-                st.dataframe(
-                    df_zaptec,
-                    use_container_width=True,
-                    hide_index=True,
-                    column_config={
-                        "Energi (kWh)": st.column_config.NumberColumn(format="%.2f kWh"),
-                    },
-                )
+                df_z = df_zaptec.copy()
+                df_z["Datum_dt"] = pd.to_datetime(df_z["Datum"], errors="coerce")
+                df_z["Uppskattad kostnad (kr)"] = df_z["Energi (kWh)"] * snitt_pris
+
+                st.caption(f"Kostnad beräknad med Tibbers viktade snittpris: **{snitt_pris:.2f} kr/kWh**")
+
+                kol_vecka, kol_manad = st.columns(2)
+
+                with kol_vecka:
+                    st.markdown("#### Kostnad per vecka")
+                    iso = df_z["Datum_dt"].dt.isocalendar()
+                    df_z["Vecka"] = iso["year"].astype(str) + "-V" + iso["week"].astype(str).str.zfill(2)
+                    df_per_vecka = (
+                        df_z.groupby("Vecka", as_index=False)[["Energi (kWh)", "Uppskattad kostnad (kr)"]]
+                        .sum()
+                        .sort_values("Vecka", ascending=False)
+                    )
+                    st.dataframe(
+                        df_per_vecka,
+                        use_container_width=True,
+                        hide_index=True,
+                        column_config={
+                            "Energi (kWh)": st.column_config.NumberColumn(format="%.2f kWh"),
+                            "Uppskattad kostnad (kr)": st.column_config.NumberColumn(format="%.2f kr"),
+                        },
+                    )
+
+                with kol_manad:
+                    st.markdown("#### Kostnad per månad")
+                    df_z["Månad"] = df_z["Datum_dt"].dt.strftime("%Y-%m")
+                    df_per_manad = (
+                        df_z.groupby("Månad", as_index=False)[["Energi (kWh)", "Uppskattad kostnad (kr)"]]
+                        .sum()
+                        .sort_values("Månad", ascending=False)
+                    )
+                    st.dataframe(
+                        df_per_manad,
+                        use_container_width=True,
+                        hide_index=True,
+                        column_config={
+                            "Energi (kWh)": st.column_config.NumberColumn(format="%.2f kWh"),
+                            "Uppskattad kostnad (kr)": st.column_config.NumberColumn(format="%.2f kr"),
+                        },
+                    )
+
+                with st.expander("Visa alla laddsessioner"):
+                    st.dataframe(
+                        df_z[["Start", "Slut", "Energi (kWh)", "Uppskattad kostnad (kr)"]],
+                        use_container_width=True,
+                        hide_index=True,
+                        column_config={
+                            "Energi (kWh)": st.column_config.NumberColumn(format="%.2f kWh"),
+                            "Uppskattad kostnad (kr)": st.column_config.NumberColumn(format="%.2f kr"),
+                        },
+                    )
     except Exception as exc:
         st.error(f"Kunde inte hämta data från Zaptec: {type(exc).__name__}: {exc}")
