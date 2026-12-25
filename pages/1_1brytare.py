@@ -73,23 +73,21 @@ def hamta_enhet(homey_id: str, token: str, malnamn: str = "lampa matbord på") -
     for dev in devices:
         namn = (dev.get("name") or "").strip()
         if namn.lower() == malnamn.lower():
-            caps = dev.get("capabilitiesObj") or {}
-            onoff = caps.get("onoff") or {}
+            caps = dev.get("capabilities") or []
+            cap_val = "button.command_0" if "button.command_0" in caps else (caps[0] if caps else "onoff")
             return {
                 "id": dev.get("id"),
                 "name": namn,
-                "onoff": bool(onoff.get("value", False)),
-                "capabilities": dev.get("capabilities") or [],
-                "driverId": dev.get("driverId"),
+                "capability": cap_val,
             }
     return None
 
 
-def satt_onoff(homey_id: str, token: str, device_id: str, tillstand: bool) -> None:
+def tryck_knapp(homey_id: str, token: str, device_id: str, capability: str) -> None:
     resp = requests.put(
-        f"https://{homey_id}.connect.athom.com/api/manager/devices/device/{device_id}/capability/onoff",
+        f"https://{homey_id}.connect.athom.com/api/manager/devices/device/{device_id}/capability/{capability}",
         headers={**_homey_headers(token), "Content-Type": "application/json"},
-        json={"value": tillstand},
+        json={"value": True},
         timeout=10,
     )
     resp.raise_for_status()
@@ -115,7 +113,8 @@ if not enhet or not enhet.get("id"):
     st.warning("Hittade inte 'Lampa matbord på' i Homey Pro.")
     st.stop()
 
-ar_pa = enhet["onoff"]
+st.session_state.setdefault("matbord_pa", False)
+ar_pa = st.session_state.matbord_pa
 
 kol_bild, kol_info = st.columns([1, 4], vertical_alignment="center")
 
@@ -123,26 +122,12 @@ with kol_bild:
     st.image(_lampa_bild_data_uri(ar_pa), width=84)
     if st.button("PÅ / AV", key="toggle_matbord", use_container_width=True):
         try:
-            satt_onoff(homey_id, homey_token, enhet["id"], not ar_pa)
+            tryck_knapp(homey_id, homey_token, enhet["id"], enhet["capability"])
+            st.session_state.matbord_pa = not ar_pa
             st.rerun()
         except Exception as exc:
-            st.error(f"Kunde inte ändra status: {type(exc).__name__}: {exc}")
+            st.error(f"Kunde inte skicka kommando: {type(exc).__name__}: {exc}")
 
 with kol_info:
     st.subheader(enhet["name"])
-    st.write(f"Status: **{'PÅ' if ar_pa else 'AV'}**")
-
-with st.expander("Visa teknisk info om Lampa matbord på"):
-    try:
-        resp = requests.get(
-            f"https://{homey_id}.connect.athom.com/api/manager/devices/device/{enhet['id']}",
-            headers=_homey_headers(homey_token),
-            timeout=10,
-        )
-        resp.raise_for_status()
-        info = resp.json()
-        st.write("**Capabilities:**", info.get("capabilities"))
-        st.write("**CapabilitiesObj:**", info.get("capabilitiesObj"))
-        st.write("**Driver:**", info.get("driverId"))
-    except Exception as exc:
-        st.error(f"Kunde inte hämta teknisk info: {type(exc).__name__}: {exc}")
+    st.write(f"Senaste läge: **{'PÅ' if ar_pa else 'AV'}**")
