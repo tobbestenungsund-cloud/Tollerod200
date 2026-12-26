@@ -107,30 +107,34 @@ def _parse_kr(text_val):
         return 0.0
 
 
-def _tolka_belopp(t_norm):
-    # 1. OCR-basraden: "# 3237508001 # 1914 00 1 >"
-    m_ocr_rad = re.search(r"#\s*\d+\s*#\s*(\d[\d\s\u00a0]*?)\s+(\d{2})\s+1\s*>", t_norm)
-    if m_ocr_rad:
-        kronor = re.sub(r"[\s\u00a0]", "", m_ocr_rad.group(1))
-        val = _parse_kr(f"{kronor}.{m_ocr_rad.group(2)}")
+def _tolka_belopp(text, t_norm):
+    # 1. Direkt efter "Summa" på samma/närliggande rad med decimaler + "kr"
+    m_sum = re.search(r"Summa[^\n\r]{0,80}?(\d[\d\s\u00a0]*,\d{2})\s*kr", text, re.I)
+    if m_sum:
+        val = _parse_kr(m_sum.group(1))
         if val > 0:
             return val
 
-    # 2. Tabellrad med "Summa" följt av belopp med "kr" (undvik år som 2026 utan decimaler)
-    m_sum_kr = re.search(r"\bSumma\b.{0,160}?(\d[\d\s\u00a0]{0,10},\d{2})\s*kr\b", t_norm, re.I)
-    if m_sum_kr:
-        val = _parse_kr(m_sum_kr.group(1))
+    # 2. OCR-bottenrad: "1914 00" (kronor + öre)
+    m_ocr_bot = re.search(r"#\s*\d+\s*#\s*(\d[\d\s\u00a0]*?)\s+(\d{2})\s+1\s*>", t_norm)
+    if m_ocr_bot:
+        kr = re.sub(r"[\s\u00a0]", "", m_ocr_bot.group(1))
+        val = _parse_kr(f"{kr}.{m_ocr_bot.group(2)}")
         if val > 0:
             return val
 
-    # 3. Klassiska etiketter
-    m_lbl = re.search(
-        r"(?:att betala|belopp att betala|totalt att betala|faktura belopp)[^\d]{0,30}(\d[\d\s\u00a0]{0,10},\d{2})",
-        t_norm,
-        re.I,
-    )
-    if m_lbl:
-        return _parse_kr(m_lbl.group(1))
+    # 3. Alla "tal,ören kr" i texten – ta sista som inte är moms/öresutjämning
+    kandidater = []
+    for m in re.finditer(r"(-?\d[\d\s\u00a0]*,\d{2})\s*kr", text, re.I):
+        start = max(0, m.start() - 35)
+        kontext = text[start:m.end()].lower()
+        if any(ord_skip in kontext for ord_skip in ["moms", "öresutjämning", "fast avgift", "serviceavgift"]):
+            continue
+        val = _parse_kr(m.group(1))
+        if val > 0:
+            kandidater.append(val)
+    if kandidater:
+        return kandidater[-1]
 
     return 0.0
 
@@ -159,7 +163,7 @@ def tolka_faktura(fil):
     elif m_sv:
         forfall = date(int(m_sv.group(3)), MANAD_MAP[m_sv.group(2).lower()], int(m_sv.group(1)))
 
-    belopp = _tolka_belopp(t_norm)
+    belopp = _tolka_belopp(text, t_norm)
 
     bankgiro = ""
     m_bg = re.search(r"(?:bankgiro(?:nr)?|till bankgironr)[^\d]{0,25}(\d{3,4}[-\s]?\d{4})", t_norm, re.I)
