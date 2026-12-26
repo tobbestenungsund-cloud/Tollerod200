@@ -99,6 +99,42 @@ def extrahera_text_pdf(data_bytes):
         return ""
 
 
+def _parse_kr(text_val):
+    ren = re.sub(r"[\s\u00a0]", "", text_val).replace(",", ".")
+    try:
+        return float(ren)
+    except Exception:
+        return 0.0
+
+
+def _tolka_belopp(t_norm):
+    # 1. OCR-basraden: "# 3237508001 # 1914 00 1 >"
+    m_ocr_rad = re.search(r"#\s*\d+\s*#\s*(\d[\d\s\u00a0]*?)\s+(\d{2})\s+1\s*>", t_norm)
+    if m_ocr_rad:
+        kronor = re.sub(r"[\s\u00a0]", "", m_ocr_rad.group(1))
+        val = _parse_kr(f"{kronor}.{m_ocr_rad.group(2)}")
+        if val > 0:
+            return val
+
+    # 2. Tabellrad med "Summa" följt av belopp med "kr" (undvik år som 2026 utan decimaler)
+    m_sum_kr = re.search(r"\bSumma\b.{0,160}?(\d[\d\s\u00a0]{0,10},\d{2})\s*kr\b", t_norm, re.I)
+    if m_sum_kr:
+        val = _parse_kr(m_sum_kr.group(1))
+        if val > 0:
+            return val
+
+    # 3. Klassiska etiketter
+    m_lbl = re.search(
+        r"(?:att betala|belopp att betala|totalt att betala|faktura belopp)[^\d]{0,30}(\d[\d\s\u00a0]{0,10},\d{2})",
+        t_norm,
+        re.I,
+    )
+    if m_lbl:
+        return _parse_kr(m_lbl.group(1))
+
+    return 0.0
+
+
 def tolka_faktura(fil):
     raw = fil.getvalue()
     text = extrahera_text_pdf(raw) if fil.name.lower().endswith(".pdf") else ""
@@ -116,21 +152,26 @@ def tolka_faktura(fil):
                 break
 
     forfall = date.today()
-    m_iso = re.search(r"(?:senast\s+|förfallodatum[^\d]{0,40})(20\d{2}-\d{2}-\d{2})", t_norm, re.I)
+    m_iso = re.search(r"(?:senast|förfallodatum)[^\d]{0,35}(20\d{2}-\d{2}-\d{2})", t_norm, re.I)
     m_sv = re.search(r"(\d{1,2})\s+(jan|feb|mar|apr|maj|jun|jul|aug|sep|okt|nov|dec)[a-z]*\s+(20\d{2})", t_norm, re.I)
     if m_iso:
         forfall = date.fromisoformat(m_iso.group(1))
     elif m_sv:
         forfall = date(int(m_sv.group(3)), MANAD_MAP[m_sv.group(2).lower()], int(m_sv.group(1)))
 
-    belopp = 0.0
-    m_sum = re.search(r"Summa\s+.*?([\d\s]{1,12},\d{2})\s*kr", t_norm, re.I)
-    if not m_sum:
-        m_sum = re.search(r"(?:att betala|belopp att betala|totalt)[^\d]{0,30}([\d\s]{1,12},\d{2})", t_norm, re.I)
-    if m_sum:
-        belopp = float(m_sum.group(1).replace(" ", "").replace("\u00a0", "").replace(",", "."))
+    belopp = _tolka_belopp(t_norm)
 
-    return avs, forfall, belopp
+    bankgiro = ""
+    m_bg = re.search(r"(?:bankgiro(?:nr)?|till bankgironr)[^\d]{0,25}(\d{3,4}[-\s]?\d{4})", t_norm, re.I)
+    if m_bg:
+        bankgiro = re.sub(r"\s+", "", m_bg.group(1))
+
+    ocr = ""
+    m_ocr = re.search(r"ocr(?:-nummer)?[^\d]{0,20}(\d{5,20})", t_norm, re.I)
+    if m_ocr:
+        ocr = m_ocr.group(1)
+
+    return avs, forfall, belopp, bankgiro, ocr
 
 
 st.divider()
@@ -145,11 +186,11 @@ with tab_lagg_in:
 
     if uploaded_files:
         for i, f in enumerate(uploaded_files):
-            avs_auto, datum_auto, belopp_auto = tolka_faktura(f)
+            avs_auto, datum_auto, belopp_auto, bg_auto, ocr_auto = tolka_faktura(f)
             konto_auto = foresla_konto(avs_auto)
             with st.container(border=True):
                 st.write(f"Fil: **{f.name}** *(läggs in manuellt i Drive-mappen)*")
-                c1, c2, c3, c4 = st.columns([2.5, 1.5, 1.5, 2])
+                c1, c2, c3, c4 = st.columns([2.2, 1.3, 1.3, 1.7])
                 with c1:
                     avs = st.text_input("Från vem (avsändare)", value=avs_auto, key=f"avs_{f.name}_{i}")
                 with c2:
@@ -159,6 +200,12 @@ with tab_lagg_in:
                 with c4:
                     konto_idx = KONTON.index(konto_auto) if konto_auto in KONTON else 0
                     konto = st.selectbox("Betalkonto", KONTON, index=konto_idx, key=f"kon_{f.name}_{i}")
+
+                b1, b2 = st.columns([1.5, 1.5])
+                with b1:
+                    bankgiro = st.text_input("Bankgironr", value=bg_auto, key=f"bg_{f.name}_{i}")
+                with b2:
+                    ocr = st.text_input("OCR-nummer", value=ocr_auto, key=f"ocr_{f.name}_{i}")
 
                 if st.button("Spara i månadens översikt", key=f"save_{f.name}_{i}"):
                     poster = las_fakturor()
@@ -170,6 +217,8 @@ with tab_lagg_in:
                         "manad": forfall.month,
                         "belopp": float(belopp),
                         "konto": konto,
+                        "bankgiro": bankgiro.strip(),
+                        "ocr": ocr.strip(),
                         "betald": False,
                     })
                     spara_fakturor(poster)
@@ -193,12 +242,13 @@ with tab_oversikt:
 
     if rad_lista:
         for idx, p in enumerate(sorted(rad_lista, key=lambda x: x["forfallodatum"])):
-            col_a, col_b, col_c, col_d, col_e = st.columns([3, 1.8, 1.8, 1.5, 1])
+            col_a, col_b, col_c, col_d, col_e, col_f = st.columns([2.6, 1.4, 1.4, 1.4, 1.4, 0.9])
             col_a.write(f"**{p['avs']}** — {p['filnamn']}")
             col_b.write(f"Förfaller: {p['forfallodatum']}")
             col_c.write(f"{float(p.get('belopp', 0.0)):,.2f} kr".replace(",", " "))
-            col_d.write(p.get("konto", "Gemensamt konto"))
-            betald = col_e.checkbox("Betald", value=bool(p.get("betald", False)), key=f"bet_{valt_ar}_{vald_manad}_{idx}_{p['filnamn']}")
+            col_d.write(f"BG: {p.get('bankgiro') or '-'}")
+            col_e.write(p.get("konto", "Gemensamt konto"))
+            betald = col_f.checkbox("Betald", value=bool(p.get("betald", False)), key=f"bet_{valt_ar}_{vald_manad}_{idx}_{p['filnamn']}")
             if betald != bool(p.get("betald", False)):
                 for item in poster:
                     if item == p:
