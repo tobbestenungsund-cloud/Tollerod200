@@ -52,6 +52,16 @@ MANADER = [
     "Januari", "Februari", "Mars", "April", "Maj", "Juni",
     "Juli", "Augusti", "September", "Oktober", "November", "December",
 ]
+KONTON = ["Gemensamt konto", "Hushållskonto", "Sparkonto", "Kort / Autogiro"]
+
+
+def foresla_konto(avs_text):
+    t = (avs_text or "").lower()
+    if any(k in t for k in ["tibber", "el", "vatten", "värme", "kommun", "sop", "fiber", "bredband"]):
+        return "Hushållskonto"
+    if any(k in t for k in ["bolån", "amortering", "ränta", "spar"]):
+        return "Sparkonto"
+    return "Gemensamt konto"
 
 
 def las_fakturor():
@@ -70,7 +80,7 @@ def spara_fakturor(poster):
 
 def extrahera_text_pdf(data_bytes):
     try:
-        import fitz  # PyMuPDF
+        import fitz
         doc = fitz.open(stream=data_bytes, filetype="pdf")
         return "\n".join(page.get_text() for page in doc)
     except Exception:
@@ -140,15 +150,19 @@ with tab_lagg_in:
     if uploaded_files:
         for i, f in enumerate(uploaded_files):
             avs_auto, datum_auto, belopp_auto = tolka_faktura(f)
+            konto_auto = foresla_konto(avs_auto)
             with st.container(border=True):
                 st.write(f"Fil: **{f.name}** *(läggs in manuellt i Drive-mappen)*")
-                c1, c2, c3 = st.columns(3)
+                c1, c2, c3, c4 = st.columns([2.5, 1.5, 1.5, 2])
                 with c1:
                     avs = st.text_input("Från vem (avsändare)", value=avs_auto, key=f"avs_{f.name}_{i}")
                 with c2:
                     forfall = st.date_input("Förfallodatum", value=datum_auto, key=f"dat_{f.name}_{i}")
                 with c3:
                     belopp = st.number_input("Belopp (kr)", min_value=0.0, step=1.0, value=float(belopp_auto), key=f"bel_{f.name}_{i}")
+                with c4:
+                    konto_idx = KONTON.index(konto_auto) if konto_auto in KONTON else 0
+                    konto = st.selectbox("Betalkonto", KONTON, index=konto_idx, key=f"kon_{f.name}_{i}")
 
                 if st.button("Spara i månadens översikt", key=f"save_{f.name}_{i}"):
                     poster = las_fakturor()
@@ -159,10 +173,11 @@ with tab_lagg_in:
                         "ar": forfall.year,
                         "manad": forfall.month,
                         "belopp": float(belopp),
+                        "konto": konto,
                         "betald": False,
                     })
                     spara_fakturor(poster)
-                    st.success(f"Sparad i {MANADER[forfall.month - 1]} {forfall.year}. Lägg nu filen i Drive.")
+                    st.success(f"Sparad i {MANADER[forfall.month - 1]} {forfall.year} ({konto}). Lägg nu filen i Drive.")
 
 with tab_oversikt:
     poster = las_fakturor()
@@ -182,11 +197,12 @@ with tab_oversikt:
 
     if rad_lista:
         for idx, p in enumerate(sorted(rad_lista, key=lambda x: x["forfallodatum"])):
-            col_a, col_b, col_c, col_d = st.columns([3, 2, 2, 1])
+            col_a, col_b, col_c, col_d, col_e = st.columns([3, 1.8, 1.8, 1.5, 1])
             col_a.write(f"**{p['avs']}** — {p['filnamn']}")
             col_b.write(f"Förfaller: {p['forfallodatum']}")
             col_c.write(f"{float(p.get('belopp', 0.0)):,.2f} kr".replace(",", " "))
-            betald = col_d.checkbox("Betald", value=bool(p.get("betald", False)), key=f"bet_{valt_ar}_{vald_manad}_{idx}_{p['filnamn']}")
+            col_d.write(p.get("konto", "Gemensamt konto"))
+            betald = col_e.checkbox("Betald", value=bool(p.get("betald", False)), key=f"bet_{valt_ar}_{vald_manad}_{idx}_{p['filnamn']}")
             if betald != bool(p.get("betald", False)):
                 for item in poster:
                     if item == p:
