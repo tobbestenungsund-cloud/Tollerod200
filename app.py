@@ -104,10 +104,8 @@ with st.sidebar:
     if st.button("Ekonomi", use_container_width=True):
         if os.path.exists("pages/5_ekonomi.py"):
             st.switch_page("pages/5_ekonomi.py")
-        elif os.path.exists("pages/5_ekonomi"):
-            st.switch_page("pages/5_ekonomi")
         else:
-            st.error("Filen pages/5_ekonomi hittades inte i mappen pages/.")
+            st.error("Filen pages/5_ekonomi.py hittades inte i mappen pages/.")
 
     st.divider()
 
