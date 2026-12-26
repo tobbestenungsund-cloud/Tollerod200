@@ -1,5 +1,9 @@
+import io
 import streamlit as st
 from datetime import date
+from google.oauth2 import service_account
+from googleapiclient.discovery import build
+from googleapiclient.http import MediaIoBaseUpload
 
 st.set_page_config(page_title="Ekonomi – Eva o Torbjörn", layout="wide")
 
@@ -39,12 +43,34 @@ with st.sidebar:
 
 st.title("Ekonomi & Räkningar")
 
-DRIVE_URL = "https://drive.google.com/drive/folders/1PGa86Y4P1cISv2zOnCL4bE2o38EW3_u0?dmr=1&ec=wgc-drive-globalnav-goto"
+FOLDER_ID = "1PGa86Y4P1cISv2zOnCL4bE2o38EW3_u0"
+DRIVE_URL = f"https://drive.google.com/drive/folders/{FOLDER_ID}?dmr=1&ec=wgc-drive-globalnav-goto"
 st.link_button("Öppna fakturamappen i Google Drive", DRIVE_URL, use_container_width=True)
 
 st.divider()
 
-# Tillfällig lagring i sessionen tills Google Drive/S3 kopplas på
+
+def get_drive_service():
+    creds = service_account.Credentials.from_service_account_info(
+        dict(st.secrets["gcp_service_account"]),
+        scopes=["https://www.googleapis.com/auth/drive.file"],
+    )
+    return build("drive", "v3", credentials=creds)
+
+
+def ladda_upp_till_drive(fil, forfallodatum):
+    service = get_drive_service()
+    namn = f"{forfallodatum.isoformat()}_{fil.name}"
+    media = MediaIoBaseUpload(
+        io.BytesIO(fil.getvalue()),
+        mimetype=fil.type or "application/octet-stream",
+        resumable=False,
+    )
+    metadata = {"name": namn, "parents": [FOLDER_ID]}
+    skapad = service.files().create(body=metadata, media_body=media, fields="id,name").execute()
+    return skapad["name"]
+
+
 if "fakturor" not in st.session_state:
     st.session_state.fakturor = []
 
@@ -67,14 +93,17 @@ with tab_lagg_in:
                     key=f"datum_{f.name}_{i}",
                 )
                 if st.button("Spara faktura", key=f"spara_{f.name}_{i}"):
-                    st.session_state.fakturor.append({
-                        "filnamn": f.name,
-                        "forfallodatum": forfallodatum,
-                        "ar": forfallodatum.year,
-                        "manad": forfallodatum.month,
-                    })
-                    st.success(f"Sparade **{f.name}** med förfallodatum {forfallodatum}.")
-        st.info("Nästa steg: koppla på Google Service Account så att filerna skickas automatiskt till mappen.")
+                    try:
+                        sparad_namn = ladda_upp_till_drive(f, forfallodatum)
+                        st.session_state.fakturor.append({
+                            "filnamn": sparad_namn,
+                            "forfallodatum": forfallodatum,
+                            "ar": forfallodatum.year,
+                            "manad": forfallodatum.month,
+                        })
+                        st.success(f"Uppladdad till Drive: **{sparad_namn}**")
+                    except Exception as e:
+                        st.error(f"Kunde inte ladda upp: {e}")
 
 with tab_oversikt:
     MANADER = [
