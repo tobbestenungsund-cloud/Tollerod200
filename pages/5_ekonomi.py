@@ -108,46 +108,16 @@ def _parse_kr(text_val):
 
 
 def _tolka_belopp(sida1_text, full_text):
-    s1_norm = re.sub(r"\s+", " ", sida1_text)
-    full_norm = re.sub(r"\s+", " ", full_text)
-
-    # 1. Direkt efter "Summa" på sida 1 (t.ex. "Summa ... 1 914,00 kr")
-    m_sum = re.search(r"\bSumma\b.{0,120}?(\d[\d\s\u00a0]{0,10},\d{2})\s*kr", s1_norm, re.I)
-    if m_sum:
-        val = _parse_kr(m_sum.group(1))
-        if val > 0:
-            return val
-
-    # 2. OCR-bottenrad med kronor + öre (undvik 4-siffriga årtal)
-    for norm in (s1_norm, full_norm):
-        m_ocr = re.search(r"#\s*\d+\s*#\s*(\d[\d\s\u00a0]*?)\s+(\d{2})\s+1\s*>", norm)
-        if m_ocr:
-            kr_str = re.sub(r"[\s\u00a0]", "", m_ocr.group(1))
-            val = _parse_kr(f"{kr_str}.{m_ocr.group(2)}")
-            if val > 0:
-                return val
-
-    # 3. Klassisk "att betala" på sida 1
-    m_lbl = re.search(
-        r"(?:att betala|belopp att betala|totalt att betala)[^\d]{0,30}(\d[\d\s\u00a0]{0,10},\d{2})",
-        s1_norm,
-        re.I,
-    )
-    if m_lbl:
-        return _parse_kr(m_lbl.group(1))
-
-    # 4. Sista "kr"-belopp på sida 1 som inte är moms/öresutjämning/årsavgift
-    kandidater = []
-    for m in re.finditer(r"(-?\d[\d\s\u00a0]*,\d{2})\s*kr", s1_norm, re.I):
-        kontext = s1_norm[max(0, m.start() - 35):m.end()].lower()
-        if any(skip in kontext for skip in ["moms", "öresutjämning", "kr/år", "fast avgift", "serviceavgift"]):
-            continue
-        val = _parse_kr(m.group(1))
-        if val > 0:
-            kandidater.append(val)
-    if kandidater:
-        return kandidater[-1]
-
+    for block in (sida1_text, full_text):
+        rader = [re.sub(r"\s+", " ", r).strip() for r in block.splitlines() if r.strip()]
+        for i, rad in enumerate(rader):
+            if re.search(r"\bsumma\b", rad, re.I):
+                kandidat_text = " ".join(rader[i:i + 4])
+                m = re.findall(r"(\d[\d\s\u00a0]*,\d{2})\s*kr", kandidat_text, re.I)
+                for tal in reversed(m):
+                    val = _parse_kr(tal)
+                    if val > 0:
+                        return val
     return 0.0
 
 
@@ -189,7 +159,7 @@ def tolka_faktura(fil):
     if m_ocr:
         ocr = m_ocr.group(1)
 
-    return avs, forfall, belopp, bankgiro, ocr
+    return avs, forfall, belopp, bankgiro, ocr, sida1
 
 
 st.divider()
@@ -204,7 +174,7 @@ with tab_lagg_in:
 
     if uploaded_files:
         for i, f in enumerate(uploaded_files):
-            avs_auto, datum_auto, belopp_auto, bg_auto, ocr_auto = tolka_faktura(f)
+            avs_auto, datum_auto, belopp_auto, bg_auto, ocr_auto, sida1_debug = tolka_faktura(f)
             konto_auto = foresla_konto(avs_auto)
             with st.container(border=True):
                 st.write(f"Fil: **{f.name}** *(läggs in manuellt i Drive-mappen)*")
@@ -241,6 +211,9 @@ with tab_lagg_in:
                     })
                     spara_fakturor(poster)
                     st.success(f"Sparad i {MANADER[forfall.month - 1]} {forfall.year} ({konto}). Lägg nu filen i Drive.")
+
+                with st.expander("Debug: läst PDF-text (sida 1)"):
+                    st.text_area("Sida 1", sida1_debug, height=180, key=f"dbg_{f.name}_{i}")
 
 with tab_oversikt:
     poster = las_fakturor()
