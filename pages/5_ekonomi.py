@@ -111,12 +111,12 @@ def tolka_faktura(fil):
             break
     if not avs:
         for rad in [r.strip() for r in text.splitlines() if r.strip()][:8]:
-            if len(rad) >= 3 and not re.search(r"(faktura|ocr|sid\.|datum|org\.?\s*nr)", rad, re.I):
+            if len(rad) >= 3 and not re.search(r"(faktura|ocr|sid\.|datum|org\.?\s*nr|elnät|bredband|\d+[,.]\d{2})", rad, re.I):
                 avs = rad[:80]
                 break
 
     forfall = date.today()
-    m_iso = re.search(r"(?:senast\s+20|förfallodatum[^\d]{0,25})(20\d{2}-\d{2}-\d{2})", t_norm, re.I)
+    m_iso = re.search(r"(?:senast\s+|förfallodatum[^\d]{0,40})(20\d{2}-\d{2}-\d{2})", t_norm, re.I)
     m_sv = re.search(r"(\d{1,2})\s+(jan|feb|mar|apr|maj|jun|jul|aug|sep|okt|nov|dec)[a-z]*\s+(20\d{2})", t_norm, re.I)
     if m_iso:
         forfall = date.fromisoformat(m_iso.group(1))
@@ -125,6 +125,8 @@ def tolka_faktura(fil):
 
     belopp = 0.0
     m_sum = re.search(r"Summa\s+.*?([\d\s]{1,12},\d{2})\s*kr", t_norm, re.I)
+    if not m_sum:
+        m_sum = re.search(r"(?:att betala|belopp att betala|totalt)[^\d]{0,30}([\d\s]{1,12},\d{2})", t_norm, re.I)
     if m_sum:
         belopp = float(m_sum.group(1).replace(" ", "").replace("\u00a0", "").replace(",", "."))
 
