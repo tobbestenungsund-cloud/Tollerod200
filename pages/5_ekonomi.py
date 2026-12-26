@@ -52,12 +52,18 @@ MANADER = [
     "Januari", "Februari", "Mars", "April", "Maj", "Juni",
     "Juli", "Augusti", "September", "Oktober", "November", "December",
 ]
+MANAD_MAP = {
+    "jan": 1, "januari": 1, "feb": 2, "februari": 2, "mar": 3, "mars": 3,
+    "apr": 4, "april": 4, "maj": 5, "jun": 6, "juni": 6,
+    "jul": 7, "juli": 7, "aug": 8, "augusti": 8, "sep": 9, "september": 9,
+    "okt": 10, "oktober": 10, "nov": 11, "november": 11, "dec": 12, "december": 12,
+}
 KONTON = ["Gemensamt konto", "Hushållskonto", "Sparkonto", "Kort / Autogiro"]
 
 
 def foresla_konto(avs_text):
     t = (avs_text or "").lower()
-    if any(k in t for k in ["tibber", "el", "vatten", "värme", "kommun", "sop", "fiber", "bredband"]):
+    if any(k in t for k in ["kungälv", "tibber", "el", "vatten", "värme", "kommun", "sop", "fiber", "bredband"]):
         return "Hushållskonto"
     if any(k in t for k in ["bolån", "amortering", "ränta", "spar"]):
         return "Sparkonto"
@@ -96,43 +102,31 @@ def extrahera_text_pdf(data_bytes):
 def tolka_faktura(fil):
     raw = fil.getvalue()
     text = extrahera_text_pdf(raw) if fil.name.lower().endswith(".pdf") else ""
-
-    forfall = date.today()
-    m_datum = re.search(
-        r"(?:förfallodag|förfallodatum|förfaller|betalas senast|due date)[^\d]{0,20}(\d{4}[-/]\d{2}[-/]\d{2}|\d{1,2}[./]\d{1,2}[./]\d{2,4})",
-        text,
-        re.IGNORECASE,
-    )
-    if m_datum:
-        token = m_datum.group(1).replace("/", "-").replace(".", "-")
-        parts = token.split("-")
-        try:
-            if len(parts[0]) == 4:
-                forfall = date(int(parts[0]), int(parts[1]), int(parts[2]))
-            else:
-                yr = int(parts[2]) + (2000 if len(parts[2]) == 2 else 0)
-                forfall = date(yr, int(parts[1]), int(parts[0]))
-        except Exception:
-            pass
-
-    belopp = 0.0
-    m_belopp = re.search(
-        r"(?:att betala|belopp att betala|totalt|summa|faktura belopp)[^\d]{0,25}([\d\s]{1,12}[,.]\d{2})",
-        text,
-        re.IGNORECASE,
-    )
-    if m_belopp:
-        ren = m_belopp.group(1).replace(" ", "").replace("\u00a0", "").replace(",", ".")
-        try:
-            belopp = float(ren)
-        except Exception:
-            pass
+    t_norm = re.sub(r"\s+", " ", text)
 
     avs = ""
-    for rad in [r.strip() for r in text.splitlines() if r.strip()][:8]:
-        if len(rad) >= 3 and not re.search(r"(faktura|ocr|sid\.|datum|org\.?\s*nr)", rad, re.I):
-            avs = rad[:80]
+    for namn in ["Kungälv Energi AB", "Kungälv energi", "Tibber", "Telia", "Vattenfall"]:
+        if re.search(re.escape(namn), t_norm, re.I):
+            avs = "Kungälv Energi AB" if "kungälv" in namn.lower() else namn
             break
+    if not avs:
+        for rad in [r.strip() for r in text.splitlines() if r.strip()][:8]:
+            if len(rad) >= 3 and not re.search(r"(faktura|ocr|sid\.|datum|org\.?\s*nr)", rad, re.I):
+                avs = rad[:80]
+                break
+
+    forfall = date.today()
+    m_iso = re.search(r"(?:senast\s+20|förfallodatum[^\d]{0,25})(20\d{2}-\d{2}-\d{2})", t_norm, re.I)
+    m_sv = re.search(r"(\d{1,2})\s+(jan|feb|mar|apr|maj|jun|jul|aug|sep|okt|nov|dec)[a-z]*\s+(20\d{2})", t_norm, re.I)
+    if m_iso:
+        forfall = date.fromisoformat(m_iso.group(1))
+    elif m_sv:
+        forfall = date(int(m_sv.group(3)), MANAD_MAP[m_sv.group(2).lower()], int(m_sv.group(1)))
+
+    belopp = 0.0
+    m_sum = re.search(r"Summa\s+.*?([\d\s]{1,12},\d{2})\s*kr", t_norm, re.I)
+    if m_sum:
+        belopp = float(m_sum.group(1).replace(" ", "").replace("\u00a0", "").replace(",", "."))
 
     return avs, forfall, belopp
 
