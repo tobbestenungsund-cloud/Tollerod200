@@ -1,4 +1,3 @@
-
 import streamlit as st
 
 st.set_page_config(page_title="Ekonomi – Eva o Torbjörn", layout="wide")
@@ -38,4 +37,19 @@ with st.sidebar:
         st.switch_page("pages/5_ekonomi.py")
 
 st.title("Ekonomi & Räkningar")
-st.info("Sidan är skapad! I nästa steg kopplar vi på uppladdning och lagring (t.ex. AWS S3).")
+
+DRIVE_URL = "https://drive.google.com/drive/folders/1PGa86Y4P1cISv2zOnCL4bE2o38EW3_u0?dmr=1&ec=wgc-drive-globalnav-goto"
+st.link_button("Öppna fakturamappen i Google Drive", DRIVE_URL, use_container_width=True)
+
+st.divider()
+
+uploaded_files = st.file_uploader(
+    "Ladda upp faktura (PDF, JPG eller PNG)",
+    type=["pdf", "jpg", "jpeg", "png"],
+    accept_multiple_files=True,
+)
+
+if uploaded_files:
+    for f in uploaded_files:
+        st.write(f"Vald fil: **{f.name}**")
+    st.info("Nästa steg: koppla på Google Service Account så att filerna skickas automatiskt till mappen.")
