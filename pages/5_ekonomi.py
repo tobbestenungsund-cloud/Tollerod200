@@ -1,9 +1,9 @@
 import io
-import streamlit as st
+import json
+import re
 from datetime import date
-from google.oauth2 import service_account
-from googleapiclient.discovery import build
-from googleapiclient.http import MediaIoBaseUpload
+from pathlib import Path
+import streamlit as st
 
 st.set_page_config(page_title="Ekonomi – Eva o Torbjörn", layout="wide")
 
@@ -47,33 +47,87 @@ FOLDER_ID = "1PGa86Y4P1cISv2zOnCL4bE2o38EW3_u0"
 DRIVE_URL = f"https://drive.google.com/drive/folders/{FOLDER_ID}?dmr=1&ec=wgc-drive-globalnav-goto"
 st.link_button("Öppna fakturamappen i Google Drive", DRIVE_URL, use_container_width=True)
 
+DATA_PATH = Path("data/fakturor.json")
+MANADER = [
+    "Januari", "Februari", "Mars", "April", "Maj", "Juni",
+    "Juli", "Augusti", "September", "Oktober", "November", "December",
+]
+
+
+def las_fakturor():
+    if not DATA_PATH.exists():
+        return []
+    try:
+        return json.loads(DATA_PATH.read_text(encoding="utf-8"))
+    except Exception:
+        return []
+
+
+def spara_fakturor(poster):
+    DATA_PATH.parent.mkdir(parents=True, exist_ok=True)
+    DATA_PATH.write_text(json.dumps(poster, ensure_ascii=False, indent=2), encoding="utf-8")
+
+
+def extrahera_text_pdf(data_bytes):
+    try:
+        import fitz  # PyMuPDF
+        doc = fitz.open(stream=data_bytes, filetype="pdf")
+        return "\n".join(page.get_text() for page in doc)
+    except Exception:
+        pass
+    try:
+        from pypdf import PdfReader
+        reader = PdfReader(io.BytesIO(data_bytes))
+        return "\n".join((p.extract_text() or "") for p in reader.pages)
+    except Exception:
+        return ""
+
+
+def tolka_faktura(fil):
+    raw = fil.getvalue()
+    text = extrahera_text_pdf(raw) if fil.name.lower().endswith(".pdf") else ""
+
+    forfall = date.today()
+    m_datum = re.search(
+        r"(?:förfallodag|förfallodatum|förfaller|betalas senast|due date)[^\d]{0,20}(\d{4}[-/]\d{2}[-/]\d{2}|\d{1,2}[./]\d{1,2}[./]\d{2,4})",
+        text,
+        re.IGNORECASE,
+    )
+    if m_datum:
+        token = m_datum.group(1).replace("/", "-").replace(".", "-")
+        parts = token.split("-")
+        try:
+            if len(parts[0]) == 4:
+                forfall = date(int(parts[0]), int(parts[1]), int(parts[2]))
+            else:
+                yr = int(parts[2]) + (2000 if len(parts[2]) == 2 else 0)
+                forfall = date(yr, int(parts[1]), int(parts[0]))
+        except Exception:
+            pass
+
+    belopp = 0.0
+    m_belopp = re.search(
+        r"(?:att betala|belopp att betala|totalt|summa|faktura belopp)[^\d]{0,25}([\d\s]{1,12}[,.]\d{2})",
+        text,
+        re.IGNORECASE,
+    )
+    if m_belopp:
+        ren = m_belopp.group(1).replace(" ", "").replace("\u00a0", "").replace(",", ".")
+        try:
+            belopp = float(ren)
+        except Exception:
+            pass
+
+    avs = ""
+    for rad in [r.strip() for r in text.splitlines() if r.strip()][:8]:
+        if len(rad) >= 3 and not re.search(r"(faktura|ocr|sid\.|datum|org\.?\s*nr)", rad, re.I):
+            avs = rad[:80]
+            break
+
+    return avs, forfall, belopp
+
+
 st.divider()
-
-
-def get_drive_service():
-    creds = service_account.Credentials.from_service_account_info(
-        dict(st.secrets["gcp_service_account"]),
-        scopes=["https://www.googleapis.com/auth/drive.file"],
-    )
-    return build("drive", "v3", credentials=creds)
-
-
-def ladda_upp_till_drive(fil, forfallodatum):
-    service = get_drive_service()
-    namn = f"{forfallodatum.isoformat()}_{fil.name}"
-    media = MediaIoBaseUpload(
-        io.BytesIO(fil.getvalue()),
-        mimetype=fil.type or "application/octet-stream",
-        resumable=False,
-    )
-    metadata = {"name": namn, "parents": [FOLDER_ID]}
-    skapad = service.files().create(body=metadata, media_body=media, fields="id,name").execute()
-    return skapad["name"]
-
-
-if "fakturor" not in st.session_state:
-    st.session_state.fakturor = []
-
 tab_lagg_in, tab_oversikt = st.tabs(["Lägg in faktura", "Översikt (År & Månad)"])
 
 with tab_lagg_in:
@@ -85,48 +139,58 @@ with tab_lagg_in:
 
     if uploaded_files:
         for i, f in enumerate(uploaded_files):
+            avs_auto, datum_auto, belopp_auto = tolka_faktura(f)
             with st.container(border=True):
-                st.write(f"Vald fil: **{f.name}**")
-                forfallodatum = st.date_input(
-                    "Förfallodatum (när den ska vara betald)",
-                    value=date.today(),
-                    key=f"datum_{f.name}_{i}",
-                )
-                if st.button("Spara faktura", key=f"spara_{f.name}_{i}"):
-                    try:
-                        sparad_namn = ladda_upp_till_drive(f, forfallodatum)
-                        st.session_state.fakturor.append({
-                            "filnamn": sparad_namn,
-                            "forfallodatum": forfallodatum,
-                            "ar": forfallodatum.year,
-                            "manad": forfallodatum.month,
-                        })
-                        st.success(f"Uppladdad till Drive: **{sparad_namn}**")
-                    except Exception as e:
-                        st.error(f"Kunde inte ladda upp: {e}")
+                st.write(f"Fil: **{f.name}** *(läggs in manuellt i Drive-mappen)*")
+                c1, c2, c3 = st.columns(3)
+                with c1:
+                    avs = st.text_input("Från vem (avsändare)", value=avs_auto, key=f"avs_{f.name}_{i}")
+                with c2:
+                    forfall = st.date_input("Förfallodatum", value=datum_auto, key=f"dat_{f.name}_{i}")
+                with c3:
+                    belopp = st.number_input("Belopp (kr)", min_value=0.0, step=1.0, value=float(belopp_auto), key=f"bel_{f.name}_{i}")
+
+                if st.button("Spara i månadens översikt", key=f"save_{f.name}_{i}"):
+                    poster = las_fakturor()
+                    poster.append({
+                        "filnamn": f"{forfall.isoformat()}_{f.name}",
+                        "avs": avs.strip() or "Okänd",
+                        "forfallodatum": forfall.isoformat(),
+                        "ar": forfall.year,
+                        "manad": forfall.month,
+                        "belopp": float(belopp),
+                        "betald": False,
+                    })
+                    spara_fakturor(poster)
+                    st.success(f"Sparad i {MANADER[forfall.month - 1]} {forfall.year}. Lägg nu filen i Drive.")
 
 with tab_oversikt:
-    MANADER = [
-        "Januari", "Februari", "Mars", "April", "Maj", "Juni",
-        "Juli", "Augusti", "September", "Oktober", "November", "December",
-    ]
+    poster = las_fakturor()
     idag = date.today()
-    ar_lista = list(range(2024, idag.year + 3))
+    ar_lista = sorted({p["ar"] for p in poster} | {idag.year, idag.year + 1})
 
-    col1, col2 = st.columns(2)
-    with col1:
-        valt_ar = st.selectbox("Välj år", ar_lista, index=ar_lista.index(idag.year))
-    with col2:
-        vald_manad_namn = st.selectbox("Välj månad", MANADER, index=idag.month - 1)
+    c1, c2 = st.columns(2)
+    with c1:
+        valt_ar = st.selectbox("År", ar_lista, index=ar_lista.index(idag.year))
+    with c2:
+        vald_manad_namn = st.selectbox("Månad", MANADER, index=idag.month - 1)
     vald_manad = MANADER.index(vald_manad_namn) + 1
 
-    filtrerade = [
-        fak for fak in st.session_state.fakturor
-        if fak["ar"] == valt_ar and fak["manad"] == vald_manad
-    ]
+    rad_lista = [p for p in poster if p["ar"] == valt_ar and p["manad"] == vald_manad]
+    total_kr = sum(float(p.get("belopp", 0.0)) for p in rad_lista)
+    st.metric(f"Summa {vald_manad_namn} {valt_ar}", f"{total_kr:,.2f} kr".replace(",", " "))
 
-    if filtrerade:
-        for fak in sorted(filtrerade, key=lambda x: x["forfallodatum"]):
-            st.write(f"**{fak['filnamn']}** — Förfallodatum: {fak['forfallodatum']}")
+    if rad_lista:
+        for idx, p in enumerate(sorted(rad_lista, key=lambda x: x["forfallodatum"])):
+            col_a, col_b, col_c, col_d = st.columns([3, 2, 2, 1])
+            col_a.write(f"**{p['avs']}** — {p['filnamn']}")
+            col_b.write(f"Förfaller: {p['forfallodatum']}")
+            col_c.write(f"{float(p.get('belopp', 0.0)):,.2f} kr".replace(",", " "))
+            betald = col_d.checkbox("Betald", value=bool(p.get("betald", False)), key=f"bet_{valt_ar}_{vald_manad}_{idx}_{p['filnamn']}")
+            if betald != bool(p.get("betald", False)):
+                for item in poster:
+                    if item == p:
+                        item["betald"] = betald
+                spara_fakturor(poster)
     else:
-        st.write(f"Inga fakturor inlagda för {vald_manad_namn} {valt_ar}.")
+        st.write(f"Inga fakturor sparade för {vald_manad_namn} {valt_ar}.")
