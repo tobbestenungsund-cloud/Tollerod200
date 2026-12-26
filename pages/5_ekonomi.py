@@ -84,19 +84,19 @@ def spara_fakturor(poster):
     DATA_PATH.write_text(json.dumps(poster, ensure_ascii=False, indent=2), encoding="utf-8")
 
 
-def extrahera_text_pdf(data_bytes):
+def extrahera_sidor_pdf(data_bytes):
     try:
         import fitz
         doc = fitz.open(stream=data_bytes, filetype="pdf")
-        return "\n".join(page.get_text() for page in doc)
+        return [page.get_text() or "" for page in doc]
     except Exception:
         pass
     try:
         from pypdf import PdfReader
         reader = PdfReader(io.BytesIO(data_bytes))
-        return "\n".join((p.extract_text() or "") for p in reader.pages)
+        return [(p.extract_text() or "") for p in reader.pages]
     except Exception:
-        return ""
+        return []
 
 
 def _parse_kr(text_val):
@@ -107,28 +107,40 @@ def _parse_kr(text_val):
         return 0.0
 
 
-def _tolka_belopp(text, t_norm):
-    # 1. Direkt efter "Summa" på samma/närliggande rad med decimaler + "kr"
-    m_sum = re.search(r"Summa[^\n\r]{0,80}?(\d[\d\s\u00a0]*,\d{2})\s*kr", text, re.I)
+def _tolka_belopp(sida1_text, full_text):
+    s1_norm = re.sub(r"\s+", " ", sida1_text)
+    full_norm = re.sub(r"\s+", " ", full_text)
+
+    # 1. Direkt efter "Summa" på sida 1 (t.ex. "Summa ... 1 914,00 kr")
+    m_sum = re.search(r"\bSumma\b.{0,120}?(\d[\d\s\u00a0]{0,10},\d{2})\s*kr", s1_norm, re.I)
     if m_sum:
         val = _parse_kr(m_sum.group(1))
         if val > 0:
             return val
 
-    # 2. OCR-bottenrad: "1914 00" (kronor + öre)
-    m_ocr_bot = re.search(r"#\s*\d+\s*#\s*(\d[\d\s\u00a0]*?)\s+(\d{2})\s+1\s*>", t_norm)
-    if m_ocr_bot:
-        kr = re.sub(r"[\s\u00a0]", "", m_ocr_bot.group(1))
-        val = _parse_kr(f"{kr}.{m_ocr_bot.group(2)}")
-        if val > 0:
-            return val
+    # 2. OCR-bottenrad med kronor + öre (undvik 4-siffriga årtal)
+    for norm in (s1_norm, full_norm):
+        m_ocr = re.search(r"#\s*\d+\s*#\s*(\d[\d\s\u00a0]*?)\s+(\d{2})\s+1\s*>", norm)
+        if m_ocr:
+            kr_str = re.sub(r"[\s\u00a0]", "", m_ocr.group(1))
+            val = _parse_kr(f"{kr_str}.{m_ocr.group(2)}")
+            if val > 0:
+                return val
 
-    # 3. Alla "tal,ören kr" i texten – ta sista som inte är moms/öresutjämning
+    # 3. Klassisk "att betala" på sida 1
+    m_lbl = re.search(
+        r"(?:att betala|belopp att betala|totalt att betala)[^\d]{0,30}(\d[\d\s\u00a0]{0,10},\d{2})",
+        s1_norm,
+        re.I,
+    )
+    if m_lbl:
+        return _parse_kr(m_lbl.group(1))
+
+    # 4. Sista "kr"-belopp på sida 1 som inte är moms/öresutjämning/årsavgift
     kandidater = []
-    for m in re.finditer(r"(-?\d[\d\s\u00a0]*,\d{2})\s*kr", text, re.I):
-        start = max(0, m.start() - 35)
-        kontext = text[start:m.end()].lower()
-        if any(ord_skip in kontext for ord_skip in ["moms", "öresutjämning", "fast avgift", "serviceavgift"]):
+    for m in re.finditer(r"(-?\d[\d\s\u00a0]*,\d{2})\s*kr", s1_norm, re.I):
+        kontext = s1_norm[max(0, m.start() - 35):m.end()].lower()
+        if any(skip in kontext for skip in ["moms", "öresutjämning", "kr/år", "fast avgift", "serviceavgift"]):
             continue
         val = _parse_kr(m.group(1))
         if val > 0:
@@ -141,7 +153,9 @@ def _tolka_belopp(text, t_norm):
 
 def tolka_faktura(fil):
     raw = fil.getvalue()
-    text = extrahera_text_pdf(raw) if fil.name.lower().endswith(".pdf") else ""
+    sidor = extrahera_sidor_pdf(raw) if fil.name.lower().endswith(".pdf") else []
+    sida1 = sidor[0] if sidor else ""
+    text = "\n".join(sidor)
     t_norm = re.sub(r"\s+", " ", text)
 
     avs = ""
@@ -163,7 +177,7 @@ def tolka_faktura(fil):
     elif m_sv:
         forfall = date(int(m_sv.group(3)), MANAD_MAP[m_sv.group(2).lower()], int(m_sv.group(1)))
 
-    belopp = _tolka_belopp(text, t_norm)
+    belopp = _tolka_belopp(sida1, text)
 
     bankgiro = ""
     m_bg = re.search(r"(?:bankgiro(?:nr)?|till bankgironr)[^\d]{0,25}(\d{3,4}[-\s]?\d{4})", t_norm, re.I)
