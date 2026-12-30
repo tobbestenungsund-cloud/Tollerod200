@@ -47,14 +47,15 @@ st.markdown(
     }
     .faktura-rad p { margin: 0 !important; font-size: 0.92rem; }
 
-    /* Grön ram endast på period-markörer (utan :has som färgar hela sidan) */
-    .period-ram {
+    /* Grön ruta endast runt periodens border-wrapper */
+    div[data-testid="stVerticalBlockBorderWrapper"]:has(.period-marker) {
         background-color: #e6f4ea;
-        border: 1.5px solid #6fbf73;
+        border: 1.5px solid #6fbf73 !important;
         border-radius: 8px;
-        padding: 8px 12px 2px 12px;
-        margin-bottom: -14px;
+        padding: 6px 12px 4px 12px;
+        margin-bottom: 10px;
     }
+    .period-marker { display: none; }
     </style>
     """,
     unsafe_allow_html=True,
@@ -231,13 +232,13 @@ def tolka_faktura(fil):
 
 
 def period_rad(cols_spec, labels, options_list, indices, keys):
-    st.markdown('<div class="period-ram">', unsafe_allow_html=True)
-    cols = st.columns(cols_spec)
-    vals = []
-    for col, lbl, opts, idx, key in zip(cols, labels, options_list, indices, keys):
-        with col:
-            vals.append(st.selectbox(lbl, opts, index=idx, key=key))
-    st.markdown("</div>", unsafe_allow_html=True)
+    with st.container(border=True):
+        st.markdown('<span class="period-marker"></span>', unsafe_allow_html=True)
+        cols = st.columns(cols_spec)
+        vals = []
+        for col, lbl, opts, idx, key in zip(cols, labels, options_list, indices, keys):
+            with col:
+                vals.append(st.selectbox(lbl, opts, index=idx, key=key))
     return vals
 
 
@@ -579,6 +580,13 @@ with tab_likvider:
         use_container_width=True,
         hide_index=True,
         disabled=["Månad", "Utgifter", "Saldo"],
+        column_config={
+            "Månad": st.column_config.TextColumn("Månad"),
+            "Torbjörn": st.column_config.NumberColumn("Torbjörn", format="%.2f kr", step=100.0),
+            "Eva": st.column_config.NumberColumn("Eva", format="%.2f kr", step=100.0),
+            "Utgifter": st.column_config.NumberColumn("Utgifter", format="%.2f kr"),
+            "Saldo": st.column_config.NumberColumn("Saldo", format="%.2f kr"),
+        },
         key=f"lik_tabell_{lik_ar}",
     )
 
