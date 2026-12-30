@@ -48,6 +48,9 @@ DRIVE_URL = f"https://drive.google.com/drive/folders/{FOLDER_ID}?dmr=1&ec=wgc-dr
 st.link_button("Öppna fakturamappen i Google Drive", DRIVE_URL, use_container_width=True)
 
 DATA_PATH = Path("data/fakturor.json")
+KONTON_PATH = Path("data/konton.json")
+STANDARD_KONTON = ["Gemensamt konto", "Hushållskonto", "Sparkonto", "Kort / Autogiro"]
+
 MANADER = [
     "Januari", "Februari", "Mars", "April", "Maj", "Juni",
     "Juli", "Augusti", "September", "Oktober", "November", "December",
@@ -58,16 +61,32 @@ MANAD_MAP = {
     "jul": 7, "juli": 7, "aug": 8, "augusti": 8, "sep": 9, "september": 9,
     "okt": 10, "oktober": 10, "nov": 11, "november": 11, "dec": 12, "december": 12,
 }
-KONTON = ["Gemensamt konto", "Hushållskonto", "Sparkonto", "Kort / Autogiro"]
 
 
-def foresla_konto(avs_text):
+def las_konton():
+    if not KONTON_PATH.exists():
+        return list(STANDARD_KONTON)
+    try:
+        data = json.loads(KONTON_PATH.read_text(encoding="utf-8"))
+        return data if data else list(STANDARD_KONTON)
+    except Exception:
+        return list(STANDARD_KONTON)
+
+
+def spara_konton(konton):
+    KONTON_PATH.parent.mkdir(parents=True, exist_ok=True)
+    KONTON_PATH.write_text(json.dumps(konton, ensure_ascii=False, indent=2), encoding="utf-8")
+
+
+def foresla_konto(avs_text, konton):
     t = (avs_text or "").lower()
     if any(k in t for k in ["kungälv", "tibber", "el", "vatten", "värme", "kommun", "sop", "fiber", "bredband"]):
-        return "Hushållskonto"
+        if "Hushållskonto" in konton:
+            return "Hushållskonto"
     if any(k in t for k in ["bolån", "amortering", "ränta", "spar"]):
-        return "Sparkonto"
-    return "Gemensamt konto"
+        if "Sparkonto" in konton:
+            return "Sparkonto"
+    return konton[0] if konton else ""
 
 
 def las_fakturor():
@@ -162,8 +181,10 @@ def tolka_faktura(fil):
     return avs, forfall, belopp, bankgiro, ocr, sida1
 
 
+KONTON = las_konton()
+
 st.divider()
-tab_lagg_in, tab_oversikt = st.tabs(["Lägg in faktura", "Översikt (År & Månad)"])
+tab_lagg_in, tab_oversikt, tab_konton = st.tabs(["Lägg in faktura", "Översikt (År & Månad)", "Konton"])
 
 with tab_lagg_in:
     uploaded_files = st.file_uploader(
@@ -173,47 +194,82 @@ with tab_lagg_in:
     )
 
     if uploaded_files:
+        st.markdown("#### Uppladdade fakturor")
         for i, f in enumerate(uploaded_files):
             avs_auto, datum_auto, belopp_auto, bg_auto, ocr_auto, sida1_debug = tolka_faktura(f)
-            konto_auto = foresla_konto(avs_auto)
+            konto_auto = foresla_konto(avs_auto, KONTON)
             with st.container(border=True):
-                st.write(f"Fil: **{f.name}** *(läggs in manuellt i Drive-mappen)*")
-                c1, c2, c3, c4 = st.columns([2.2, 1.3, 1.3, 1.7])
+                st.caption(f"Fil: **{f.name}** *(läggs in manuellt i Drive-mappen)*")
+                c1, c2, c3, c4, c5, c6, c7 = st.columns([1.8, 1.1, 1.0, 1.3, 1.0, 1.2, 0.8])
                 with c1:
-                    avs = st.text_input("Från vem (avsändare)", value=avs_auto, key=f"avs_{f.name}_{i}")
+                    avs = st.text_input("Avsändare", value=avs_auto, key=f"avs_{f.name}_{i}")
                 with c2:
                     forfall = st.date_input("Förfallodatum", value=datum_auto, key=f"dat_{f.name}_{i}")
                 with c3:
                     belopp = st.number_input("Belopp (kr)", min_value=0.0, step=1.0, value=float(belopp_auto), key=f"bel_{f.name}_{i}")
                 with c4:
                     konto_idx = KONTON.index(konto_auto) if konto_auto in KONTON else 0
-                    konto = st.selectbox("Betalkonto", KONTON, index=konto_idx, key=f"kon_{f.name}_{i}")
-
-                b1, b2 = st.columns([1.5, 1.5])
-                with b1:
-                    bankgiro = st.text_input("Bankgironr", value=bg_auto, key=f"bg_{f.name}_{i}")
-                with b2:
-                    ocr = st.text_input("OCR-nummer", value=ocr_auto, key=f"ocr_{f.name}_{i}")
-
-                if st.button("Spara i månadens översikt", key=f"save_{f.name}_{i}"):
-                    poster = las_fakturor()
-                    poster.append({
-                        "filnamn": f"{forfall.isoformat()}_{f.name}",
-                        "avs": avs.strip() or "Okänd",
-                        "forfallodatum": forfall.isoformat(),
-                        "ar": forfall.year,
-                        "manad": forfall.month,
-                        "belopp": float(belopp),
-                        "konto": konto,
-                        "bankgiro": bankgiro.strip(),
-                        "ocr": ocr.strip(),
-                        "betald": False,
-                    })
-                    spara_fakturor(poster)
-                    st.success(f"Sparad i {MANADER[forfall.month - 1]} {forfall.year} ({konto}). Lägg nu filen i Drive.")
+                    konto = st.selectbox("Konto", KONTON, index=konto_idx, key=f"kon_{f.name}_{i}")
+                with c5:
+                    bankgiro = st.text_input("Bankgiro", value=bg_auto, key=f"bg_{f.name}_{i}")
+                with c6:
+                    ocr = st.text_input("OCR", value=ocr_auto, key=f"ocr_{f.name}_{i}")
+                with c7:
+                    st.markdown("<div style='height: 28px;'></div>", unsafe_allow_html=True)
+                    if st.button("Spara", key=f"save_{f.name}_{i}", use_container_width=True):
+                        poster = las_fakturor()
+                        poster.append({
+                            "filnamn": f"{forfall.isoformat()}_{f.name}",
+                            "avs": avs.strip() or "Okänd",
+                            "forfallodatum": forfall.isoformat(),
+                            "ar": forfall.year,
+                            "manad": forfall.month,
+                            "belopp": float(belopp),
+                            "konto": konto,
+                            "bankgiro": bankgiro.strip(),
+                            "ocr": ocr.strip(),
+                            "betald": False,
+                        })
+                        spara_fakturor(poster)
+                        st.success(f"Sparad i {MANADER[forfall.month - 1]} {forfall.year} ({konto}).")
 
                 with st.expander("Debug: läst PDF-text (sida 1)"):
-                    st.text_area("Sida 1", sida1_debug, height=180, key=f"dbg_{f.name}_{i}")
+                    st.text_area("Sida 1", sida1_debug, height=150, key=f"dbg_{f.name}_{i}")
+
+    st.divider()
+    st.markdown("#### Lägg till faktura manuellt")
+    with st.container(border=True):
+        m1, m2, m3, m4, m5, m6, m7 = st.columns([1.8, 1.1, 1.0, 1.3, 1.0, 1.2, 0.8])
+        with m1:
+            man_avs = st.text_input("Avsändare", key="man_avs")
+        with m2:
+            man_forfall = st.date_input("Förfallodatum", value=date.today(), key="man_dat")
+        with m3:
+            man_belopp = st.number_input("Belopp (kr)", min_value=0.0, step=1.0, value=0.0, key="man_bel")
+        with m4:
+            man_konto = st.selectbox("Konto", KONTON, key="man_kon")
+        with m5:
+            man_bg = st.text_input("Bankgiro", key="man_bg")
+        with m6:
+            man_ocr = st.text_input("OCR", key="man_ocr")
+        with m7:
+            st.markdown("<div style='height: 28px;'></div>", unsafe_allow_html=True)
+            if st.button("Spara", key="man_save", use_container_width=True):
+                poster = las_fakturor()
+                poster.append({
+                    "filnamn": f"{man_forfall.isoformat()}_manuell",
+                    "avs": man_avs.strip() or "Okänd",
+                    "forfallodatum": man_forfall.isoformat(),
+                    "ar": man_forfall.year,
+                    "manad": man_forfall.month,
+                    "belopp": float(man_belopp),
+                    "konto": man_konto,
+                    "bankgiro": man_bg.strip(),
+                    "ocr": man_ocr.strip(),
+                    "betald": False,
+                })
+                spara_fakturor(poster)
+                st.success(f"Manuell faktura sparad i {MANADER[man_forfall.month - 1]} {man_forfall.year} ({man_konto}).")
 
 with tab_oversikt:
     poster = las_fakturor()
@@ -247,3 +303,31 @@ with tab_oversikt:
                 spara_fakturor(poster)
     else:
         st.write(f"Inga fakturor sparade för {vald_manad_namn} {valt_ar}.")
+
+with tab_konton:
+    st.markdown("#### Hantera konton")
+    ny1, ny2 = st.columns([3, 1])
+    with ny1:
+        nytt_konto = st.text_input("Nytt kontonamn", key="nytt_konto_input")
+    with ny2:
+        st.markdown("<div style='height: 28px;'></div>", unsafe_allow_html=True)
+        if st.button("Lägg till konto", use_container_width=True):
+            namn = nytt_konto.strip()
+            if namn and namn not in KONTON:
+                KONTON.append(namn)
+                spara_konton(KONTON)
+                st.rerun()
+            elif namn in KONTON:
+                st.warning("Kontot finns redan.")
+
+    st.divider()
+    for i, k in enumerate(KONTON):
+        kc1, kc2 = st.columns([4, 1])
+        kc1.write(f"**{k}**")
+        if kc2.button("Ta bort", key=f"del_konto_{i}", use_container_width=True):
+            if len(KONTON) > 1:
+                KONTON.pop(i)
+                spara_konton(KONTON)
+                st.rerun()
+            else:
+                st.warning("Du måste ha minst ett konto kvar.")
