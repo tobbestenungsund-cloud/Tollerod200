@@ -5,6 +5,7 @@ from datetime import date
 from pathlib import Path
 import pandas as pd
 import streamlit as st
+import streamlit.components.v1 as components
 
 st.set_page_config(page_title="Ekonomi – Eva o Torbjörn", layout="wide")
 
@@ -46,16 +47,6 @@ st.markdown(
         min-height: 1.8rem !important;
     }
     .faktura-rad p { margin: 0 !important; font-size: 0.92rem; }
-
-    /* Grön ruta endast runt periodens border-wrapper */
-    div[data-testid="stVerticalBlockBorderWrapper"]:has(.period-marker) {
-        background-color: #e6f4ea;
-        border: 1.5px solid #6fbf73 !important;
-        border-radius: 8px;
-        padding: 6px 12px 4px 12px;
-        margin-bottom: 10px;
-    }
-    .period-marker { display: none; }
     </style>
     """,
     unsafe_allow_html=True,
@@ -97,6 +88,42 @@ MANAD_MAP = {
     "jul": 7, "juli": 7, "aug": 8, "augusti": 8, "sep": 9, "september": 9,
     "okt": 10, "oktober": 10, "nov": 11, "november": 11, "dec": 12, "december": 12,
 }
+
+
+def markera_period_gron(token: str):
+    components.html(
+        f"""
+        <script>
+        (function() {{
+            const doc = window.parent.document;
+            const markers = doc.querySelectorAll('[data-period-token="{token}"]');
+            markers.forEach(m => {{
+                const box = m.closest('[data-testid="stVerticalBlockBorderWrapper"]') || m.parentElement?.parentElement;
+                if (box) {{
+                    box.style.backgroundColor = '#e6f4ea';
+                    box.style.borderColor = '#6fbf73';
+                    box.style.borderWidth = '2px';
+                    box.style.borderRadius = '8px';
+                }}
+            }});
+        }})();
+        </script>
+        """,
+        height=0,
+    )
+
+
+def period_rad(cols_spec, labels, options_list, indices, keys):
+    token = keys[0]
+    with st.container(border=True):
+        st.markdown(f'<div data-period-token="{token}" style="height:0;overflow:hidden;"></div>', unsafe_allow_html=True)
+        cols = st.columns(cols_spec)
+        vals = []
+        for col, lbl, opts, idx, key in zip(cols, labels, options_list, indices, keys):
+            with col:
+                vals.append(st.selectbox(lbl, opts, index=idx, key=key))
+    markera_period_gron(token)
+    return vals
 
 
 def las_konton():
@@ -229,17 +256,6 @@ def tolka_faktura(fil):
         ocr = m_ocr.group(1)
 
     return avs, forfall, belopp, bankgiro, ocr
-
-
-def period_rad(cols_spec, labels, options_list, indices, keys):
-    with st.container(border=True):
-        st.markdown('<span class="period-marker"></span>', unsafe_allow_html=True)
-        cols = st.columns(cols_spec)
-        vals = []
-        for col, lbl, opts, idx, key in zip(cols, labels, options_list, indices, keys):
-            with col:
-                vals.append(st.selectbox(lbl, opts, index=idx, key=key))
-    return vals
 
 
 def visa_fakturor_lista(poster, ar_val, manad_val, ar_lista, konton, scope):
