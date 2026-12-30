@@ -5,6 +5,7 @@ from datetime import date
 from pathlib import Path
 import pandas as pd
 import streamlit as st
+import streamlit.components.v1 as components
 
 st.set_page_config(page_title="Ekonomi – Eva o Torbjörn", layout="wide")
 
@@ -46,14 +47,6 @@ st.markdown(
         min-height: 1.8rem !important;
     }
     .faktura-rad p { margin: 0 !important; font-size: 0.92rem; }
-
-    [class*="st-key-period_box_"] {
-        background-color: #e6f4ea !important;
-        border: 1.5px solid #6fbf73 !important;
-        border-radius: 8px !important;
-        padding: 6px 12px 4px 12px !important;
-        margin-bottom: 10px !important;
-    }
     </style>
     """,
     unsafe_allow_html=True,
@@ -97,17 +90,43 @@ MANAD_MAP = {
 }
 
 
+def markera_period_gron(token: str):
+    components.html(
+        f"""
+        <script>
+        (function() {{
+            const doc = window.parent.document;
+            const markers = doc.querySelectorAll('[data-period-token="{token}"]');
+            markers.forEach(m => {{
+                const box = m.closest('[data-testid="stVerticalBlockBorderWrapper"]') || m.parentElement?.parentElement;
+                if (box) {{
+                    box.style.backgroundColor = '#e6f4ea';
+                    box.style.borderColor = '#6fbf73';
+                    box.style.borderWidth = '2px';
+                    box.style.borderRadius = '8px';
+                }}
+            }});
+        }})();
+        </script>
+        """,
+        height=0,
+    )
+
+
 def period_rad(box_key, cols_spec, labels, options_list, indices, keys):
+    token = keys[0]
     try:
         box = st.container(border=True, key=f"period_box_{box_key}")
     except TypeError:
         box = st.container(border=True)
     with box:
+        st.markdown(f'<div data-period-token="{token}" style="height:0;overflow:hidden;"></div>', unsafe_allow_html=True)
         cols = st.columns(cols_spec)
         vals = []
         for col, lbl, opts, idx, key in zip(cols, labels, options_list, indices, keys):
             with col:
                 vals.append(st.selectbox(lbl, opts, index=idx, key=key))
+    markera_period_gron(token)
     return vals
 
 
@@ -582,20 +601,43 @@ with tab_likvider:
             "Saldo": lopande,
         })
 
+    df_lik_in = pd.DataFrame(rader)
+
+    st.caption("Redigera insättningar i tabellen nedan och klicka på Spara likvider.")
     df_lik = st.data_editor(
-        pd.DataFrame(rader),
+        df_lik_in[["Månad", "Torbjörn", "Eva", "Utgifter"]],
         use_container_width=True,
         hide_index=True,
-        disabled=["Månad", "Utgifter", "Saldo"],
+        disabled=["Månad", "Utgifter"],
         column_config={
             "Månad": st.column_config.TextColumn("Månad"),
             "Torbjörn": st.column_config.NumberColumn("Torbjörn", format="%.2f kr", step=100.0),
             "Eva": st.column_config.NumberColumn("Eva", format="%.2f kr", step=100.0),
             "Utgifter": st.column_config.NumberColumn("Utgifter", format="%.2f kr"),
-            "Saldo": st.column_config.NumberColumn("Saldo", format="%.2f kr"),
         },
         key=f"lik_tabell_{lik_ar}",
     )
+
+    # Beräkna löpande saldo utifrån aktuella (ev. osparade) värden i tabellen
+    saldo_rader = []
+    lopande_vis = float(ingaende)
+    for row in df_lik.to_dict("records"):
+        t_v = float(row.get("Torbjörn", 0.0) or 0.0)
+        e_v = float(row.get("Eva", 0.0) or 0.0)
+        u_v = float(row.get("Utgifter", 0.0) or 0.0)
+        lopande_vis = lopande_vis + t_v + e_v - u_v
+        saldo_rader.append({
+            "Månad": row["Månad"],
+            "Saldo": lopande_vis,
+        })
+
+    df_saldo = pd.DataFrame(saldo_rader)
+    styled_saldo = (
+        df_saldo.style
+        .set_properties(subset=["Saldo"], **{"background-color": "#e6f4ea", "font-weight": "bold"})
+        .format({"Saldo": lambda x: f"{x:,.2f} kr".replace(",", " ")})
+    )
+    st.dataframe(styled_saldo, use_container_width=True, hide_index=True)
 
     if st.button("Spara likvider", key=f"save_lik_{lik_ar}", use_container_width=True):
         nya_manader = {}
