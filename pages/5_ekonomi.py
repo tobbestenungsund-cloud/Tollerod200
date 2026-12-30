@@ -48,12 +48,12 @@ st.markdown(
     }
     .faktura-rad p { margin: 0 !important; font-size: 0.92rem; }
 
-    /* Grön ruta runt år- och månadsväljare (inte inuti själva fälten) */
-    [data-testid="stVerticalBlock"]:has(> div .period-marker) {
+    /* Endast liten grön ram runt periodrutan */
+    div[data-testid="stVerticalBlock"]:has(> div > div .period-marker) {
         background-color: #e6f4ea;
         border: 1.5px solid #6fbf73;
         border-radius: 8px;
-        padding: 10px 14px 6px 14px;
+        padding: 8px 12px 4px 12px;
         margin-bottom: 10px;
     }
     .period-marker { display: none; }
@@ -527,6 +527,8 @@ with tab_hjul:
 
 with tab_likvider:
     likvider_data = las_likvider()
+    fakturor_data = las_fakturor()
+
     with st.container():
         st.markdown('<div class="period-marker"></div>', unsafe_allow_html=True)
         lik_ar = st.selectbox("År", ar_lista, index=ar_lista.index(idag.year), key="lik_ar")
@@ -542,43 +544,40 @@ with tab_likvider:
         key=f"lik_ing_{lik_ar}",
     )
 
-    st.divider()
-    nya_manader = {}
+    rader = []
+    lopande = float(ingaende)
     for m_idx, m_namn in enumerate(MANADER, start=1):
-        m_key = str(m_idx)
-        m_sparad = manader_data.get(m_key, {"torbjorn": 0.0, "eva": 0.0})
-        st.markdown(f"**{m_namn}**")
-        t_val = st.number_input(
-            "Torbjörn satt in (kr)",
-            step=100.0,
-            value=float(m_sparad.get("torbjorn", 0.0)),
-            key=f"lik_t_{lik_ar}_{m_idx}",
-        )
-        e_val = st.number_input(
-            "Eva satt in (kr)",
-            step=100.0,
-            value=float(m_sparad.get("eva", 0.0)),
-            key=f"lik_e_{lik_ar}_{m_idx}",
-        )
-        nya_manader[m_key] = {"torbjorn": float(t_val), "eva": float(e_val)}
+        m_sparad = manader_data.get(str(m_idx), {"torbjorn": 0.0, "eva": 0.0})
+        t_val = float(m_sparad.get("torbjorn", 0.0))
+        e_val = float(m_sparad.get("eva", 0.0))
+        utg = sum(float(p.get("belopp", 0.0)) for p in fakturor_data if p["ar"] == lik_ar and p["manad"] == m_idx)
+        lopande = lopande + t_val + e_val - utg
+        rader.append({
+            "Månad": m_namn,
+            "Torbjörn": t_val,
+            "Eva": e_val,
+            "Utgifter": utg,
+            "Saldo": lopande,
+        })
 
-    total_torbjorn = sum(v["torbjorn"] for v in nya_manader.values())
-    total_eva = sum(v["eva"] for v in nya_manader.values())
-    total_insatt = total_torbjorn + total_eva
-    utgifter_ar = sum(float(p.get("belopp", 0.0)) for p in las_fakturor() if p["ar"] == lik_ar)
-    kvar = ingaende + total_insatt - utgifter_ar
-
-    st.divider()
-    l1, l2, l3, l4 = st.columns(4)
-    l1.metric("Torbjörn (år)", f"{total_torbjorn:,.2f} kr".replace(",", " "))
-    l2.metric("Eva (år)", f"{total_eva:,.2f} kr".replace(",", " "))
-    l3.metric("Utgifter (år)", f"{utgifter_ar:,.2f} kr".replace(",", " "))
-    l4.metric("Kvar (inkl. ingående)", f"{kvar:,.2f} kr".replace(",", " "))
+    df_lik = st.data_editor(
+        pd.DataFrame(rader),
+        use_container_width=True,
+        hide_index=True,
+        disabled=["Månad", "Utgifter", "Saldo"],
+        key=f"lik_tabell_{lik_ar}",
+    )
 
     if st.button("Spara likvider", key=f"save_lik_{lik_ar}", use_container_width=True):
+        nya_manader = {}
+        for m_idx, row in enumerate(df_lik.to_dict("records"), start=1):
+            nya_manader[str(m_idx)] = {
+                "torbjorn": float(row.get("Torbjörn", 0.0) or 0.0),
+                "eva": float(row.get("Eva", 0.0) or 0.0),
+            }
         likvider_data[ar_key] = {"ingaende": float(ingaende), "manader": nya_manader}
         spara_likvider(likvider_data)
-        st.success(f"Likvider sparade för {lik_ar}.")
+        st.rerun()
 
 with tab_konton:
     ny1, ny2 = st.columns([3, 1])
