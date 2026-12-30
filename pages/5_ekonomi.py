@@ -3,6 +3,7 @@ import json
 import re
 from datetime import date
 from pathlib import Path
+import pandas as pd
 import streamlit as st
 
 st.set_page_config(page_title="Ekonomi – Eva o Torbjörn", layout="wide")
@@ -195,17 +196,111 @@ def tolka_faktura(fil):
     return avs, forfall, belopp, bankgiro, ocr
 
 
+def visa_fakturor_lista(poster, ar_val, manad_val, ar_lista, konton, scope):
+    rad_par = [(i, p) for i, p in enumerate(poster) if p["ar"] == ar_val and p["manad"] == manad_val]
+    rad_par.sort(key=lambda pair: pair[1]["forfallodatum"])
+
+    total_kr = sum(float(p.get("belopp", 0.0)) for _, p in rad_par)
+    st.metric(f"Summa {MANADER[manad_val - 1]} {ar_val}", f"{total_kr:,.2f} kr".replace(",", " "))
+
+    st.session_state.setdefault("redigera_nyckel", None)
+    st.session_state.setdefault("bekrafta_radera_nyckel", None)
+
+    if not rad_par:
+        st.write(f"Inga fakturor sparade för {MANADER[manad_val - 1]} {ar_val}.")
+        return
+
+    for real_idx, p in rad_par:
+        nyckel = f"{scope}_{real_idx}"
+        ar_betald = bool(p.get("betald", False))
+        klass = "rad-betald" if ar_betald else "rad-obetald"
+        st.markdown(f"<div class='{klass}'>", unsafe_allow_html=True)
+        col_a, col_b, col_c, col_d, col_e, col_f, col_g, col_h = st.columns([2.4, 1.3, 1.2, 1.2, 1.3, 0.8, 0.7, 0.7])
+        col_a.write(f"**{p['avs']}** — {p['filnamn']}")
+        col_b.write(f"Förfaller: {p['forfallodatum']}")
+        col_c.write(f"{float(p.get('belopp', 0.0)):,.2f} kr".replace(",", " "))
+        col_d.write(f"BG: {p.get('bankgiro') or '-'}")
+        col_e.write(p.get("konto", "Gemensamt konto"))
+        betald = col_f.checkbox("Betald", value=ar_betald, key=f"bet_{nyckel}_{ar_val}_{manad_val}")
+        if col_g.button("Ändra", key=f"edit_{nyckel}_{ar_val}_{manad_val}", use_container_width=True):
+            st.session_state.redigera_nyckel = None if st.session_state.redigera_nyckel == real_idx else real_idx
+            st.rerun()
+        if col_h.button("Ta bort", key=f"del_{nyckel}_{ar_val}_{manad_val}", use_container_width=True):
+            st.session_state.bekrafta_radera_nyckel = real_idx
+            st.rerun()
+        st.markdown("</div>", unsafe_allow_html=True)
+
+        if betald != ar_betald:
+            poster[real_idx]["betald"] = betald
+            spara_fakturor(poster)
+            st.rerun()
+
+        if st.session_state.bekrafta_radera_nyckel == real_idx:
+            r1, r2, r3 = st.columns([3, 1, 1])
+            r1.warning(f"Ta bort **{p['avs']}** ({p['forfallodatum']})?")
+            if r2.button("Ja", key=f"ja_rad_{nyckel}", use_container_width=True):
+                poster.pop(real_idx)
+                spara_fakturor(poster)
+                st.session_state.bekrafta_radera_nyckel = None
+                if st.session_state.redigera_nyckel == real_idx:
+                    st.session_state.redigera_nyckel = None
+                st.rerun()
+            if r3.button("Nej", key=f"nej_rad_{nyckel}", use_container_width=True):
+                st.session_state.bekrafta_radera_nyckel = None
+                st.rerun()
+
+        if st.session_state.redigera_nyckel == real_idx:
+            e1, e2, e3, e4, e5, e6, e7, e8 = st.columns([1.8, 1.0, 1.0, 1.2, 1.0, 1.0, 0.8, 0.8])
+            ny_avs = e1.text_input("Avsändare", value=p.get("avs", ""), key=f"e_avs_{nyckel}")
+            ny_ar = e2.selectbox("År", ar_lista, index=ar_lista.index(p["ar"]) if p["ar"] in ar_lista else 0, key=f"e_ar_{nyckel}")
+            ny_man = e3.selectbox("Månad", MANADER, index=p["manad"] - 1, key=f"e_man_{nyckel}")
+            ny_dat = e4.date_input("Förfall", value=date.fromisoformat(p["forfallodatum"]), key=f"e_dat_{nyckel}")
+            ny_bel = e5.number_input("Belopp", min_value=0.0, step=1.0, value=float(p.get("belopp", 0.0)), key=f"e_bel_{nyckel}")
+            konto_val = p.get("konto", konton[0])
+            konto_options = konton if konto_val in konton else [konto_val] + konton
+            ny_kon = e6.selectbox("Konto", konto_options, index=konto_options.index(konto_val), key=f"e_kon_{nyckel}")
+            ny_bg = e7.text_input("BG", value=p.get("bankgiro", ""), key=f"e_bg_{nyckel}")
+            ny_ocr = e8.text_input("OCR", value=p.get("ocr", ""), key=f"e_ocr_{nyckel}")
+
+            s1, s2 = st.columns([1, 1])
+            if s1.button("Spara ändring", key=f"save_edit_{nyckel}", use_container_width=True):
+                poster[real_idx].update({
+                    "avs": ny_avs.strip() or "Okänd",
+                    "ar": ny_ar,
+                    "manad": MANADER.index(ny_man) + 1,
+                    "forfallodatum": ny_dat.isoformat(),
+                    "belopp": float(ny_bel),
+                    "konto": ny_kon,
+                    "bankgiro": ny_bg.strip(),
+                    "ocr": ny_ocr.strip(),
+                })
+                spara_fakturor(poster)
+                st.session_state.redigera_nyckel = None
+                st.rerun()
+            if s2.button("Avbryt", key=f"cancel_edit_{nyckel}", use_container_width=True):
+                st.session_state.redigera_nyckel = None
+                st.rerun()
+
+
 KONTON = las_konton()
 idag = date.today()
 ar_val = list(range(idag.year - 1, idag.year + 4))
+poster_alla = las_fakturor()
+ar_lista = sorted({p["ar"] for p in poster_alla} | set(ar_val))
 
 st.divider()
-tab_lagg_in, tab_oversikt, tab_konton = st.tabs(["Lägg in faktura", "Översikt (År & Månad)", "Konton"])
+tab_lagg_in, tab_oversikt, tab_diagram, tab_hjul, tab_konton = st.tabs([
+    "Lägg in faktura",
+    "Översikt (År & Månad)",
+    "Kontodiagram",
+    "Kostnadshjul",
+    "Konton",
+])
 
 with tab_lagg_in:
     p1, p2 = st.columns(2)
     with p1:
-        in_ar = st.selectbox("Bokföringsår", ar_val, index=ar_val.index(idag.year), key="in_ar")
+        in_ar = st.selectbox("Bokföringsår", ar_lista, index=ar_lista.index(idag.year), key="in_ar")
     with p2:
         in_manad_namn = st.selectbox("Bokföringsmånad", MANADER, index=idag.month - 1, key="in_manad")
     in_manad = MANADER.index(in_manad_namn) + 1
@@ -252,6 +347,7 @@ with tab_lagg_in:
                     })
                     spara_fakturor(poster)
                     st.toast(f"Sparad i {in_manad_namn} {in_ar}")
+                    st.rerun()
 
     m1, m2, m3, m4, m5, m6, m7 = st.columns([1.8, 1.1, 1.0, 1.3, 1.0, 1.2, 0.8])
     with m1:
@@ -284,99 +380,90 @@ with tab_lagg_in:
             })
             spara_fakturor(poster)
             st.toast(f"Sparad i {in_manad_namn} {in_ar}")
+            st.rerun()
+
+    st.divider()
+    visa_fakturor_lista(las_fakturor(), in_ar, in_manad, ar_lista, KONTON, scope="in")
 
 with tab_oversikt:
     poster = las_fakturor()
-    ar_lista = sorted({p["ar"] for p in poster} | {idag.year, idag.year + 1})
+    ov_ar_lista = sorted({p["ar"] for p in poster} | {idag.year, idag.year + 1})
 
     c1, c2 = st.columns(2)
     with c1:
-        valt_ar = st.selectbox("År", ar_lista, index=ar_lista.index(idag.year))
+        valt_ar = st.selectbox("År", ov_ar_lista, index=ov_ar_lista.index(idag.year), key="ov_ar")
     with c2:
-        vald_manad_namn = st.selectbox("Månad", MANADER, index=idag.month - 1)
+        vald_manad_namn = st.selectbox("Månad", MANADER, index=idag.month - 1, key="ov_man")
     vald_manad = MANADER.index(vald_manad_namn) + 1
 
-    rad_par = [(i, p) for i, p in enumerate(poster) if p["ar"] == valt_ar and p["manad"] == vald_manad]
-    rad_par.sort(key=lambda pair: pair[1]["forfallodatum"])
+    visa_fakturor_lista(poster, valt_ar, vald_manad, ar_lista, KONTON, scope="ov")
 
-    total_kr = sum(float(p.get("belopp", 0.0)) for _, p in rad_par)
-    st.metric(f"Summa {vald_manad_namn} {valt_ar}", f"{total_kr:,.2f} kr".replace(",", " "))
+with tab_diagram:
+    poster = las_fakturor()
+    diag_ar_lista = sorted({p["ar"] for p in poster} | {idag.year})
+    d1, d2 = st.columns(2)
+    with d1:
+        diag_ar = st.selectbox("År", diag_ar_lista, index=diag_ar_lista.index(idag.year), key="diag_ar")
+    with d2:
+        diag_lage = st.selectbox("Visa", ["Hela året (per månad)", "En månad"], key="diag_lage")
 
-    st.session_state.setdefault("redigera_idx", None)
-    st.session_state.setdefault("bekrafta_radera_idx", None)
-
-    if rad_par:
-        for real_idx, p in rad_par:
-            ar_betald = bool(p.get("betald", False))
-            klass = "rad-betald" if ar_betald else "rad-obetald"
-            st.markdown(f"<div class='{klass}'>", unsafe_allow_html=True)
-            col_a, col_b, col_c, col_d, col_e, col_f, col_g, col_h = st.columns([2.4, 1.3, 1.2, 1.2, 1.3, 0.8, 0.7, 0.7])
-            col_a.write(f"**{p['avs']}** — {p['filnamn']}")
-            col_b.write(f"Förfaller: {p['forfallodatum']}")
-            col_c.write(f"{float(p.get('belopp', 0.0)):,.2f} kr".replace(",", " "))
-            col_d.write(f"BG: {p.get('bankgiro') or '-'}")
-            col_e.write(p.get("konto", "Gemensamt konto"))
-            betald = col_f.checkbox("Betald", value=ar_betald, key=f"bet_{valt_ar}_{vald_manad}_{real_idx}")
-            if col_g.button("Ändra", key=f"edit_{valt_ar}_{vald_manad}_{real_idx}", use_container_width=True):
-                st.session_state.redigera_idx = None if st.session_state.redigera_idx == real_idx else real_idx
-                st.rerun()
-            if col_h.button("Ta bort", key=f"del_{valt_ar}_{vald_manad}_{real_idx}", use_container_width=True):
-                st.session_state.bekrafta_radera_idx = real_idx
-                st.rerun()
-            st.markdown("</div>", unsafe_allow_html=True)
-
-            if betald != ar_betald:
-                poster[real_idx]["betald"] = betald
-                spara_fakturor(poster)
-                st.rerun()
-
-            if st.session_state.bekrafta_radera_idx == real_idx:
-                r1, r2, r3 = st.columns([3, 1, 1])
-                r1.warning(f"Ta bort **{p['avs']}** ({p['forfallodatum']})?")
-                if r2.button("Ja", key=f"ja_rad_{real_idx}", use_container_width=True):
-                    poster.pop(real_idx)
-                    spara_fakturor(poster)
-                    st.session_state.bekrafta_radera_idx = None
-                    if st.session_state.redigera_idx == real_idx:
-                        st.session_state.redigera_idx = None
-                    st.rerun()
-                if r3.button("Nej", key=f"nej_rad_{real_idx}", use_container_width=True):
-                    st.session_state.bekrafta_radera_idx = None
-                    st.rerun()
-
-            if st.session_state.redigera_idx == real_idx:
-                e1, e2, e3, e4, e5, e6, e7, e8 = st.columns([1.8, 1.0, 1.0, 1.2, 1.0, 1.0, 0.8, 0.8])
-                ny_avs = e1.text_input("Avsändare", value=p.get("avs", ""), key=f"e_avs_{real_idx}")
-                ny_ar = e2.selectbox("År", ar_val, index=ar_val.index(p["ar"]) if p["ar"] in ar_val else 0, key=f"e_ar_{real_idx}")
-                ny_man = e3.selectbox("Månad", MANADER, index=p["manad"] - 1, key=f"e_man_{real_idx}")
-                ny_dat = e4.date_input("Förfall", value=date.fromisoformat(p["forfallodatum"]), key=f"e_dat_{real_idx}")
-                ny_bel = e5.number_input("Belopp", min_value=0.0, step=1.0, value=float(p.get("belopp", 0.0)), key=f"e_bel_{real_idx}")
-                konto_val = p.get("konto", KONTON[0])
-                konto_options = KONTON if konto_val in KONTON else [konto_val] + KONTON
-                ny_kon = e6.selectbox("Konto", konto_options, index=konto_options.index(konto_val), key=f"e_kon_{real_idx}")
-                ny_bg = e7.text_input("BG", value=p.get("bankgiro", ""), key=f"e_bg_{real_idx}")
-                ny_ocr = e8.text_input("OCR", value=p.get("ocr", ""), key=f"e_ocr_{real_idx}")
-
-                s1, s2 = st.columns([1, 1])
-                if s1.button("Spara ändring", key=f"save_edit_{real_idx}", use_container_width=True):
-                    poster[real_idx].update({
-                        "avs": ny_avs.strip() or "Okänd",
-                        "ar": ny_ar,
-                        "manad": MANADER.index(ny_man) + 1,
-                        "forfallodatum": ny_dat.isoformat(),
-                        "belopp": float(ny_bel),
-                        "konto": ny_kon,
-                        "bankgiro": ny_bg.strip(),
-                        "ocr": ny_ocr.strip(),
-                    })
-                    spara_fakturor(poster)
-                    st.session_state.redigera_idx = None
-                    st.rerun()
-                if s2.button("Avbryt", key=f"cancel_edit_{real_idx}", use_container_width=True):
-                    st.session_state.redigera_idx = None
-                    st.rerun()
+    if diag_lage == "En månad":
+        vald_m_namn = st.selectbox("Månad", MANADER, index=idag.month - 1, key="diag_man")
+        vald_m = MANADER.index(vald_m_namn) + 1
+        filtrerade = [p for p in poster if p["ar"] == diag_ar and p["manad"] == vald_m]
+        if filtrerade:
+            df_k = pd.DataFrame(filtrerade).groupby("konto", as_index=False)["belopp"].sum()
+            st.bar_chart(df_k.set_index("konto")["belopp"])
+        else:
+            st.write("Ingen data för vald månad.")
     else:
-        st.write(f"Inga fakturor sparade för {vald_manad_namn} {valt_ar}.")
+        filtrerade = [p for p in poster if p["ar"] == diag_ar]
+        if filtrerade:
+            df = pd.DataFrame(filtrerade)
+            df["Månad"] = df["manad"].map(lambda m: MANADER[m - 1])
+            piv = df.pivot_table(index="Månad", columns="konto", values="belopp", aggfunc="sum", fill_value=0.0)
+            piv = piv.reindex([m for m in MANADER if m in piv.index])
+            st.bar_chart(piv)
+        else:
+            st.write("Ingen data för valt år.")
+
+with tab_hjul:
+    poster = las_fakturor()
+    h_ar_lista = sorted({p["ar"] for p in poster} | {idag.year})
+    h1, h2, h3 = st.columns(3)
+    with h1:
+        h_ar = st.selectbox("År", h_ar_lista, index=h_ar_lista.index(idag.year), key="h_ar")
+    with h2:
+        h_man_val = st.selectbox("Period", ["Hela året"] + MANADER, key="h_man")
+    with h3:
+        h_grupp = st.selectbox("Fördela på", ["Avsändare", "Konto"], key="h_grupp")
+
+    filtrerade = [p for p in poster if p["ar"] == h_ar]
+    if h_man_val != "Hela året":
+        m_nr = MANADER.index(h_man_val) + 1
+        filtrerade = [p for p in filtrerade if p["manad"] == m_nr]
+
+    if filtrerade:
+        df_h = pd.DataFrame(filtrerade)
+        kol = "avs" if h_grupp == "Avsändare" else "konto"
+        agg = df_h.groupby(kol, as_index=False)["belopp"].sum().sort_values("belopp", ascending=False)
+        try:
+            import altair as alt
+            chart = (
+                alt.Chart(agg)
+                .mark_arc(innerRadius=60)
+                .encode(
+                    theta=alt.Theta("belopp:Q", title="Belopp (kr)"),
+                    color=alt.Color(f"{kol}:N", title=h_grupp),
+                    tooltip=[kol, alt.Tooltip("belopp:Q", format=",.2f")],
+                )
+            )
+            st.altair_chart(chart, use_container_width=True)
+        except Exception:
+            st.bar_chart(agg.set_index(kol)["belopp"])
+        st.dataframe(agg.rename(columns={kol: h_grupp, "belopp": "Belopp (kr)"}), use_container_width=True, hide_index=True)
+    else:
+        st.write("Ingen data för vald period.")
 
 with tab_konton:
     ny1, ny2 = st.columns([3, 1])
