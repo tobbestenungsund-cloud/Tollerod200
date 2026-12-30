@@ -26,15 +26,34 @@ st.markdown(
     """
     <style>
     [data-testid='stSidebarNav'] { display: none; }
-    .rad-betald {
-        background-color: #d4edda;
-        border-radius: 6px;
-        padding: 6px 10px;
-        margin-bottom: 4px;
+
+    /* Kortare radavstånd i listor och kolumner */
+    .block-container { padding-top: 1.2rem; padding-bottom: 1.5rem; }
+    [data-testid="stVerticalBlock"] > div:has(.faktura-rad) { margin-bottom: 0.15rem; }
+    .faktura-rad {
+        padding: 3px 8px;
+        border-radius: 5px;
+        line-height: 1.25;
+        margin-bottom: 2px;
     }
-    .rad-obetald {
-        padding: 6px 10px;
-        margin-bottom: 4px;
+    .rad-betald { background-color: #d4edda; }
+    .rad-obetald { background-color: transparent; }
+
+    /* Kompaktare knappar och text i fakturarader */
+    .faktura-rad .stButton > button,
+    .faktura-rad .stCheckbox {
+        margin-top: 0 !important;
+        margin-bottom: 0 !important;
+        padding-top: 0.1rem !important;
+        padding-bottom: 0.1rem !important;
+        min-height: 1.8rem !important;
+    }
+    .faktura-rad p { margin: 0 !important; font-size: 0.92rem; }
+
+    /* Ljusgrön markering på år- och månadsväljare på alla flikar */
+    .period-box [data-baseweb="select"] > div {
+        background-color: #e6f4ea !important;
+        border-color: #81c995 !important;
     }
     </style>
     """,
@@ -213,22 +232,24 @@ def visa_fakturor_lista(poster, ar_val, manad_val, ar_lista, konton, scope):
     for real_idx, p in rad_par:
         nyckel = f"{scope}_{real_idx}"
         ar_betald = bool(p.get("betald", False))
-        klass = "rad-betald" if ar_betald else "rad-obetald"
-        st.markdown(f"<div class='{klass}'>", unsafe_allow_html=True)
-        col_a, col_b, col_c, col_d, col_e, col_f, col_g, col_h = st.columns([2.4, 1.3, 1.2, 1.2, 1.3, 0.8, 0.7, 0.7])
-        col_a.write(f"**{p['avs']}** — {p['filnamn']}")
-        col_b.write(f"Förfaller: {p['forfallodatum']}")
-        col_c.write(f"{float(p.get('belopp', 0.0)):,.2f} kr".replace(",", " "))
-        col_d.write(f"BG: {p.get('bankgiro') or '-'}")
-        col_e.write(p.get("konto", "Gemensamt konto"))
-        betald = col_f.checkbox("Betald", value=ar_betald, key=f"bet_{nyckel}_{ar_val}_{manad_val}")
-        if col_g.button("Ändra", key=f"edit_{nyckel}_{ar_val}_{manad_val}", use_container_width=True):
-            st.session_state.redigera_nyckel = None if st.session_state.redigera_nyckel == real_idx else real_idx
-            st.rerun()
-        if col_h.button("Ta bort", key=f"del_{nyckel}_{ar_val}_{manad_val}", use_container_width=True):
-            st.session_state.bekrafta_radera_nyckel = real_idx
-            st.rerun()
-        st.markdown("</div>", unsafe_allow_html=True)
+        klass = "faktura-rad rad-betald" if ar_betald else "faktura-rad rad-obetald"
+
+        with st.container():
+            st.markdown(f"<div class='{klass}'>", unsafe_allow_html=True)
+            col_a, col_b, col_c, col_d, col_e, col_f, col_g, col_h = st.columns([2.6, 1.2, 1.1, 1.1, 1.2, 0.75, 0.65, 0.75])
+            col_a.write(f"**{p['avs']}** — {p['filnamn']}")
+            col_b.write(f"{p['forfallodatum']}")
+            col_c.write(f"{float(p.get('belopp', 0.0)):,.2f} kr".replace(",", " "))
+            col_d.write(f"BG: {p.get('bankgiro') or '-'}")
+            col_e.write(p.get("konto", "Gemensamt konto"))
+            betald = col_f.checkbox("Betald", value=ar_betald, key=f"bet_{nyckel}_{ar_val}_{manad_val}")
+            if col_g.button("Ändra", key=f"edit_{nyckel}_{ar_val}_{manad_val}", use_container_width=True):
+                st.session_state.redigera_nyckel = None if st.session_state.redigera_nyckel == real_idx else real_idx
+                st.rerun()
+            if col_h.button("Ta bort", key=f"del_{nyckel}_{ar_val}_{manad_val}", use_container_width=True):
+                st.session_state.bekrafta_radera_nyckel = real_idx
+                st.rerun()
+            st.markdown("</div>", unsafe_allow_html=True)
 
         if betald != ar_betald:
             poster[real_idx]["betald"] = betald
@@ -298,11 +319,13 @@ tab_lagg_in, tab_oversikt, tab_diagram, tab_hjul, tab_konton = st.tabs([
 ])
 
 with tab_lagg_in:
+    st.markdown('<div class="period-box">', unsafe_allow_html=True)
     p1, p2 = st.columns(2)
     with p1:
         in_ar = st.selectbox("Bokföringsår", ar_lista, index=ar_lista.index(idag.year), key="in_ar")
     with p2:
         in_manad_namn = st.selectbox("Bokföringsmånad", MANADER, index=idag.month - 1, key="in_manad")
+    st.markdown("</div>", unsafe_allow_html=True)
     in_manad = MANADER.index(in_manad_namn) + 1
 
     uploaded_files = st.file_uploader(
@@ -389,11 +412,13 @@ with tab_oversikt:
     poster = las_fakturor()
     ov_ar_lista = sorted({p["ar"] for p in poster} | {idag.year, idag.year + 1})
 
+    st.markdown('<div class="period-box">', unsafe_allow_html=True)
     c1, c2 = st.columns(2)
     with c1:
         valt_ar = st.selectbox("År", ov_ar_lista, index=ov_ar_lista.index(idag.year), key="ov_ar")
     with c2:
         vald_manad_namn = st.selectbox("Månad", MANADER, index=idag.month - 1, key="ov_man")
+    st.markdown("</div>", unsafe_allow_html=True)
     vald_manad = MANADER.index(vald_manad_namn) + 1
 
     visa_fakturor_lista(poster, valt_ar, vald_manad, ar_lista, KONTON, scope="ov")
@@ -401,14 +426,18 @@ with tab_oversikt:
 with tab_diagram:
     poster = las_fakturor()
     diag_ar_lista = sorted({p["ar"] for p in poster} | {idag.year})
+    st.markdown('<div class="period-box">', unsafe_allow_html=True)
     d1, d2 = st.columns(2)
     with d1:
         diag_ar = st.selectbox("År", diag_ar_lista, index=diag_ar_lista.index(idag.year), key="diag_ar")
     with d2:
         diag_lage = st.selectbox("Visa", ["Hela året (per månad)", "En månad"], key="diag_lage")
+    st.markdown("</div>", unsafe_allow_html=True)
 
     if diag_lage == "En månad":
+        st.markdown('<div class="period-box">', unsafe_allow_html=True)
         vald_m_namn = st.selectbox("Månad", MANADER, index=idag.month - 1, key="diag_man")
+        st.markdown("</div>", unsafe_allow_html=True)
         vald_m = MANADER.index(vald_m_namn) + 1
         filtrerade = [p for p in poster if p["ar"] == diag_ar and p["manad"] == vald_m]
         if filtrerade:
@@ -430,6 +459,7 @@ with tab_diagram:
 with tab_hjul:
     poster = las_fakturor()
     h_ar_lista = sorted({p["ar"] for p in poster} | {idag.year})
+    st.markdown('<div class="period-box">', unsafe_allow_html=True)
     h1, h2, h3 = st.columns(3)
     with h1:
         h_ar = st.selectbox("År", h_ar_lista, index=h_ar_lista.index(idag.year), key="h_ar")
@@ -437,6 +467,7 @@ with tab_hjul:
         h_man_val = st.selectbox("Period", ["Hela året"] + MANADER, key="h_man")
     with h3:
         h_grupp = st.selectbox("Fördela på", ["Avsändare", "Konto"], key="h_grupp")
+    st.markdown("</div>", unsafe_allow_html=True)
 
     filtrerade = [p for p in poster if p["ar"] == h_ar]
     if h_man_val != "Hela året":
