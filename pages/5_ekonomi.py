@@ -5,7 +5,6 @@ from datetime import date
 from pathlib import Path
 import pandas as pd
 import streamlit as st
-import streamlit.components.v1 as components
 
 st.set_page_config(page_title="Ekonomi – Eva o Torbjörn", layout="wide")
 
@@ -47,6 +46,14 @@ st.markdown(
         min-height: 1.8rem !important;
     }
     .faktura-rad p { margin: 0 !important; font-size: 0.92rem; }
+
+    [class*="st-key-period_box_"] {
+        background-color: #e6f4ea !important;
+        border: 1.5px solid #6fbf73 !important;
+        border-radius: 8px !important;
+        padding: 6px 12px 4px 12px !important;
+        margin-bottom: 10px !important;
+    }
     </style>
     """,
     unsafe_allow_html=True,
@@ -90,39 +97,17 @@ MANAD_MAP = {
 }
 
 
-def markera_period_gron(token: str):
-    components.html(
-        f"""
-        <script>
-        (function() {{
-            const doc = window.parent.document;
-            const markers = doc.querySelectorAll('[data-period-token="{token}"]');
-            markers.forEach(m => {{
-                const box = m.closest('[data-testid="stVerticalBlockBorderWrapper"]') || m.parentElement?.parentElement;
-                if (box) {{
-                    box.style.backgroundColor = '#e6f4ea';
-                    box.style.borderColor = '#6fbf73';
-                    box.style.borderWidth = '2px';
-                    box.style.borderRadius = '8px';
-                }}
-            }});
-        }})();
-        </script>
-        """,
-        height=0,
-    )
-
-
-def period_rad(cols_spec, labels, options_list, indices, keys):
-    token = keys[0]
-    with st.container(border=True):
-        st.markdown(f'<div data-period-token="{token}" style="height:0;overflow:hidden;"></div>', unsafe_allow_html=True)
+def period_rad(box_key, cols_spec, labels, options_list, indices, keys):
+    try:
+        box = st.container(border=True, key=f"period_box_{box_key}")
+    except TypeError:
+        box = st.container(border=True)
+    with box:
         cols = st.columns(cols_spec)
         vals = []
         for col, lbl, opts, idx, key in zip(cols, labels, options_list, indices, keys):
             with col:
                 vals.append(st.selectbox(lbl, opts, index=idx, key=key))
-    markera_period_gron(token)
     return vals
 
 
@@ -366,6 +351,7 @@ tab_lagg_in, tab_oversikt, tab_diagram, tab_hjul, tab_likvider, tab_konton = st.
 
 with tab_lagg_in:
     in_ar, in_manad_namn = period_rad(
+        "in",
         [1, 1],
         ["Bokföringsår", "Bokföringsmånad"],
         [ar_lista, MANADER],
@@ -459,6 +445,7 @@ with tab_oversikt:
     ov_ar_lista = sorted({p["ar"] for p in poster} | {idag.year, idag.year + 1})
 
     valt_ar, vald_manad_namn = period_rad(
+        "ov",
         [1, 1],
         ["År", "Månad"],
         [ov_ar_lista, MANADER],
@@ -475,6 +462,7 @@ with tab_diagram:
     konto_val_lista = ["Alla konton"] + KONTON
 
     diag_ar, diag_lage, diag_konto = period_rad(
+        "diag",
         [1, 1, 1],
         ["År", "Visa", "Konto"],
         [diag_ar_lista, ["Hela året (per månad)", "En månad"], konto_val_lista],
@@ -484,6 +472,7 @@ with tab_diagram:
 
     if diag_lage == "En månad":
         (vald_m_namn,) = period_rad(
+            "diag_m",
             [1],
             ["Månad"],
             [MANADER],
@@ -518,6 +507,7 @@ with tab_hjul:
     h_ar_lista = sorted({p["ar"] for p in poster} | {idag.year})
 
     h_ar, h_man_val, h_grupp = period_rad(
+        "hjul",
         [1, 1, 1],
         ["År", "Månad", "Fördela på"],
         [h_ar_lista, ["Hela året"] + MANADER, ["Avsändare", "Konto"]],
@@ -557,6 +547,7 @@ with tab_likvider:
     fakturor_data = las_fakturor()
 
     (lik_ar,) = period_rad(
+        "lik",
         [1],
         ["År"],
         [ar_lista],
