@@ -27,7 +27,6 @@ st.markdown(
     <style>
     [data-testid='stSidebarNav'] { display: none; }
 
-    /* Kortare radavstånd i listor och kolumner */
     .block-container { padding-top: 1.2rem; padding-bottom: 1.5rem; }
     [data-testid="stVerticalBlock"] > div:has(.faktura-rad) { margin-bottom: 0.15rem; }
     .faktura-rad {
@@ -39,7 +38,6 @@ st.markdown(
     .rad-betald { background-color: #d4edda; }
     .rad-obetald { background-color: transparent; }
 
-    /* Kompaktare knappar och text i fakturarader */
     .faktura-rad .stButton > button,
     .faktura-rad .stCheckbox {
         margin-top: 0 !important;
@@ -50,11 +48,15 @@ st.markdown(
     }
     .faktura-rad p { margin: 0 !important; font-size: 0.92rem; }
 
-    /* Ljusgrön markering på år- och månadsväljare på alla flikar */
-    .period-box [data-baseweb="select"] > div {
-        background-color: #e6f4ea !important;
-        border-color: #81c995 !important;
+    /* Grön ruta runt år, månad och filter på alla flikar */
+    [data-testid="stVerticalBlock"]:has(.period-marker) {
+        background-color: #e6f4ea;
+        border: 1.5px solid #6fbf73;
+        border-radius: 8px;
+        padding: 10px 14px 6px 14px;
+        margin-bottom: 10px;
     }
+    .period-marker { display: none; }
     </style>
     """,
     unsafe_allow_html=True,
@@ -220,7 +222,6 @@ def visa_fakturor_lista(poster, ar_val, manad_val, ar_lista, konton, scope):
     rad_par.sort(key=lambda pair: pair[1]["forfallodatum"])
 
     total_kr = sum(float(p.get("belopp", 0.0)) for _, p in rad_par)
-    st.metric(f"Summa {MANADER[manad_val - 1]} {ar_val}", f"{total_kr:,.2f} kr".replace(",", " "))
 
     st.session_state.setdefault("redigera_nyckel", None)
     st.session_state.setdefault("bekrafta_radera_nyckel", None)
@@ -302,6 +303,10 @@ def visa_fakturor_lista(poster, ar_val, manad_val, ar_lista, konton, scope):
                 st.session_state.redigera_nyckel = None
                 st.rerun()
 
+    st.markdown(
+        f"**Summa utgifter ({MANADER[manad_val - 1]} {ar_val}):** {total_kr:,.2f} kr".replace(",", " ")
+    )
+
 
 KONTON = las_konton()
 idag = date.today()
@@ -319,13 +324,13 @@ tab_lagg_in, tab_oversikt, tab_diagram, tab_hjul, tab_konton = st.tabs([
 ])
 
 with tab_lagg_in:
-    st.markdown('<div class="period-box">', unsafe_allow_html=True)
-    p1, p2 = st.columns(2)
-    with p1:
-        in_ar = st.selectbox("Bokföringsår", ar_lista, index=ar_lista.index(idag.year), key="in_ar")
-    with p2:
-        in_manad_namn = st.selectbox("Bokföringsmånad", MANADER, index=idag.month - 1, key="in_manad")
-    st.markdown("</div>", unsafe_allow_html=True)
+    with st.container():
+        st.markdown('<div class="period-marker"></div>', unsafe_allow_html=True)
+        p1, p2 = st.columns(2)
+        with p1:
+            in_ar = st.selectbox("Bokföringsår", ar_lista, index=ar_lista.index(idag.year), key="in_ar")
+        with p2:
+            in_manad_namn = st.selectbox("Bokföringsmånad", MANADER, index=idag.month - 1, key="in_manad")
     in_manad = MANADER.index(in_manad_namn) + 1
 
     uploaded_files = st.file_uploader(
@@ -412,13 +417,13 @@ with tab_oversikt:
     poster = las_fakturor()
     ov_ar_lista = sorted({p["ar"] for p in poster} | {idag.year, idag.year + 1})
 
-    st.markdown('<div class="period-box">', unsafe_allow_html=True)
-    c1, c2 = st.columns(2)
-    with c1:
-        valt_ar = st.selectbox("År", ov_ar_lista, index=ov_ar_lista.index(idag.year), key="ov_ar")
-    with c2:
-        vald_manad_namn = st.selectbox("Månad", MANADER, index=idag.month - 1, key="ov_man")
-    st.markdown("</div>", unsafe_allow_html=True)
+    with st.container():
+        st.markdown('<div class="period-marker"></div>', unsafe_allow_html=True)
+        c1, c2 = st.columns(2)
+        with c1:
+            valt_ar = st.selectbox("År", ov_ar_lista, index=ov_ar_lista.index(idag.year), key="ov_ar")
+        with c2:
+            vald_manad_namn = st.selectbox("Månad", MANADER, index=idag.month - 1, key="ov_man")
     vald_manad = MANADER.index(vald_manad_namn) + 1
 
     visa_fakturor_lista(poster, valt_ar, vald_manad, ar_lista, KONTON, scope="ov")
@@ -426,48 +431,56 @@ with tab_oversikt:
 with tab_diagram:
     poster = las_fakturor()
     diag_ar_lista = sorted({p["ar"] for p in poster} | {idag.year})
-    st.markdown('<div class="period-box">', unsafe_allow_html=True)
-    d1, d2 = st.columns(2)
-    with d1:
-        diag_ar = st.selectbox("År", diag_ar_lista, index=diag_ar_lista.index(idag.year), key="diag_ar")
-    with d2:
-        diag_lage = st.selectbox("Visa", ["Hela året (per månad)", "En månad"], key="diag_lage")
-    st.markdown("</div>", unsafe_allow_html=True)
+    konto_val_lista = ["Alla konton"] + KONTON
 
-    if diag_lage == "En månad":
-        st.markdown('<div class="period-box">', unsafe_allow_html=True)
-        vald_m_namn = st.selectbox("Månad", MANADER, index=idag.month - 1, key="diag_man")
-        st.markdown("</div>", unsafe_allow_html=True)
-        vald_m = MANADER.index(vald_m_namn) + 1
-        filtrerade = [p for p in poster if p["ar"] == diag_ar and p["manad"] == vald_m]
-        if filtrerade:
-            df_k = pd.DataFrame(filtrerade).groupby("konto", as_index=False)["belopp"].sum()
+    with st.container():
+        st.markdown('<div class="period-marker"></div>', unsafe_allow_html=True)
+        d1, d2, d3 = st.columns(3)
+        with d1:
+            diag_ar = st.selectbox("År", diag_ar_lista, index=diag_ar_lista.index(idag.year), key="diag_ar")
+        with d2:
+            diag_lage = st.selectbox("Visa", ["Hela året (per månad)", "En månad"], key="diag_lage")
+        with d3:
+            diag_konto = st.selectbox("Konto", konto_val_lista, key="diag_konto")
+
+        if diag_lage == "En månad":
+            vald_m_namn = st.selectbox("Månad", MANADER, index=idag.month - 1, key="diag_man")
+            vald_m = MANADER.index(vald_m_namn) + 1
+        else:
+            vald_m = None
+
+    filtrerade = [p for p in poster if p["ar"] == diag_ar]
+    if diag_konto != "Alla konton":
+        filtrerade = [p for p in filtrerade if p.get("konto") == diag_konto]
+    if vald_m is not None:
+        filtrerade = [p for p in filtrerade if p["manad"] == vald_m]
+
+    if filtrerade:
+        df = pd.DataFrame(filtrerade)
+        if vald_m is not None:
+            df_k = df.groupby("konto", as_index=False)["belopp"].sum()
             st.bar_chart(df_k.set_index("konto")["belopp"])
         else:
-            st.write("Ingen data för vald månad.")
-    else:
-        filtrerade = [p for p in poster if p["ar"] == diag_ar]
-        if filtrerade:
-            df = pd.DataFrame(filtrerade)
             df["Månad"] = df["manad"].map(lambda m: MANADER[m - 1])
             piv = df.pivot_table(index="Månad", columns="konto", values="belopp", aggfunc="sum", fill_value=0.0)
             piv = piv.reindex([m for m in MANADER if m in piv.index])
             st.bar_chart(piv)
-        else:
-            st.write("Ingen data för valt år.")
+    else:
+        st.write("Ingen data för valt urval.")
 
 with tab_hjul:
     poster = las_fakturor()
     h_ar_lista = sorted({p["ar"] for p in poster} | {idag.year})
-    st.markdown('<div class="period-box">', unsafe_allow_html=True)
-    h1, h2, h3 = st.columns(3)
-    with h1:
-        h_ar = st.selectbox("År", h_ar_lista, index=h_ar_lista.index(idag.year), key="h_ar")
-    with h2:
-        h_man_val = st.selectbox("Period", ["Hela året"] + MANADER, key="h_man")
-    with h3:
-        h_grupp = st.selectbox("Fördela på", ["Avsändare", "Konto"], key="h_grupp")
-    st.markdown("</div>", unsafe_allow_html=True)
+
+    with st.container():
+        st.markdown('<div class="period-marker"></div>', unsafe_allow_html=True)
+        h1, h2, h3 = st.columns(3)
+        with h1:
+            h_ar = st.selectbox("År", h_ar_lista, index=h_ar_lista.index(idag.year), key="h_ar")
+        with h2:
+            h_man_val = st.selectbox("Månad", ["Hela året"] + MANADER, key="h_man")
+        with h3:
+            h_grupp = st.selectbox("Fördela på", ["Avsändare", "Konto"], key="h_grupp")
 
     filtrerade = [p for p in poster if p["ar"] == h_ar]
     if h_man_val != "Hela året":
