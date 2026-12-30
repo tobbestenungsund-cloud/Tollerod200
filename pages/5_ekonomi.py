@@ -376,9 +376,13 @@ def visa_fakturor_lista(poster, ar_val, manad_val, ar_lista, konton, scope):
             f1_bel = float(ford[0].get("belopp", p.get("belopp", 0.0))) if ford else float(p.get("belopp", 0.0))
             f2 = ford[1] if len(ford) > 1 else {"konto": konton[0], "del": "Bredband", "belopp": 0.0}
 
-            st.session_state.setdefault(e_bel_key, float(p.get("belopp", 0.0)))
-            st.session_state.setdefault(e_bel1_key, f1_bel)
-            st.session_state.setdefault(e_bel2_key, float(f2.get("belopp", 0.0)))
+            init_marker = f"e_init_{nyckel}_{real_idx}"
+            if not st.session_state.get(init_marker):
+                st.session_state[e_bel_key] = float(p.get("belopp", 0.0))
+                st.session_state[e_bel1_key] = f1_bel
+                st.session_state[e_bel2_key] = float(f2.get("belopp", 0.0))
+                st.session_state[e_has2_key] = len(ford) > 1
+                st.session_state[init_marker] = True
 
             ny_bel = e5.number_input(
                 "Slutsumma",
@@ -397,7 +401,12 @@ def visa_fakturor_lista(poster, ar_val, manad_val, ar_lista, konton, scope):
             d1, d2, d3, d4, d5, d6 = st.columns([1.2, 1.0, 1.2, 1.2, 1.0, 1.2])
             ny_del1 = d1.text_input("Del 1", value=f1_del, key=f"e_del1_{nyckel}")
             ny_bel1 = d2.number_input("Belopp 1", min_value=0.0, step=0.01, key=e_bel1_key)
-            har_del2 = d3.checkbox("Fördela på konto 2", value=len(ford) > 1, key=e_has2_key)
+            har_del2 = d3.checkbox(
+                "Fördela på konto 2",
+                key=e_has2_key,
+                on_change=justera_belopp1_fran_total,
+                args=(e_bel_key, e_has2_key, e_bel1_key, e_bel2_key),
+            )
             if har_del2:
                 k2_val = f2.get("konto", konton[0])
                 k2_opts = konton if k2_val in konton else [k2_val] + konton
@@ -431,9 +440,11 @@ def visa_fakturor_lista(poster, ar_val, manad_val, ar_lista, konton, scope):
                     "ocr": ny_ocr.strip(),
                 })
                 spara_fakturor(poster)
+                st.session_state.pop(init_marker, None)
                 st.session_state.redigera_nyckel = None
                 st.rerun()
             if s2.button("Avbryt", key=f"cancel_edit_{nyckel}", use_container_width=True):
+                st.session_state.pop(init_marker, None)
                 st.session_state.redigera_nyckel = None
                 st.rerun()
 
@@ -484,10 +495,13 @@ with tab_lagg_in:
             split_key = f"split_{f.name}_{i}"
             bel1_key = f"bel1_{f.name}_{i}"
             bel2_key = f"bel2_{f.name}_{i}"
+            init_key = f"init_{f.name}_{i}"
 
-            st.session_state.setdefault(bel_key, float(belopp_auto))
-            st.session_state.setdefault(bel1_key, float(belopp_auto))
-            st.session_state.setdefault(bel2_key, 0.0)
+            if not st.session_state.get(init_key):
+                st.session_state[bel_key] = float(belopp_auto)
+                st.session_state[bel1_key] = float(belopp_auto)
+                st.session_state[bel2_key] = 0.0
+                st.session_state[init_key] = True
 
             c1, c2, c3, c4, c5, c6, c7 = st.columns([1.8, 1.1, 1.0, 1.3, 1.0, 1.2, 0.8])
             with c1:
@@ -561,6 +575,7 @@ with tab_lagg_in:
                     "betald": False,
                 })
                 spara_fakturor(poster)
+                st.session_state.pop(init_key, None)
                 st.toast(f"Sparad i {in_manad_namn} {in_ar}")
                 st.rerun()
 
