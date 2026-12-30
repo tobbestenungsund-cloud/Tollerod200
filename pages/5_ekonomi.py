@@ -97,6 +97,21 @@ MANAD_MAP = {
 }
 
 
+def justera_belopp1_fran_belopp2(total_key: str, bel1_key: str, bel2_key: str):
+    total = float(st.session_state.get(total_key, 0.0) or 0.0)
+    bel2 = float(st.session_state.get(bel2_key, 0.0) or 0.0)
+    st.session_state[bel1_key] = round(max(0.0, total - bel2), 2)
+
+
+def justera_belopp1_fran_total(total_key: str, split_key: str, bel1_key: str, bel2_key: str):
+    total = float(st.session_state.get(total_key, 0.0) or 0.0)
+    if st.session_state.get(split_key, False):
+        bel2 = float(st.session_state.get(bel2_key, 0.0) or 0.0)
+        st.session_state[bel1_key] = round(max(0.0, total - bel2), 2)
+    else:
+        st.session_state[bel1_key] = round(total, 2)
+
+
 def period_rad(box_key, cols_spec, labels, options_list, indices, keys):
     try:
         box = st.container(border=True, key=f"period_box_{box_key}")
@@ -352,27 +367,50 @@ def visa_fakturor_lista(poster, ar_val, manad_val, ar_lista, konton, scope):
             ny_ar = e2.selectbox("År", ar_lista, index=ar_lista.index(p["ar"]) if p["ar"] in ar_lista else 0, key=f"e_ar_{nyckel}")
             ny_man = e3.selectbox("Månad", MANADER, index=p["manad"] - 1, key=f"e_man_{nyckel}")
             ny_dat = e4.date_input("Förfall", value=date.fromisoformat(p["forfallodatum"]), key=f"e_dat_{nyckel}")
-            ny_bel = e5.number_input("Slutsumma", min_value=0.0, step=1.0, value=float(p.get("belopp", 0.0)), key=f"e_bel_{nyckel}")
+            e_bel_key = f"e_bel_{nyckel}"
+            e_bel1_key = f"e_bel1_{nyckel}"
+            e_bel2_key = f"e_bel2_{nyckel}"
+            e_has2_key = f"e_has2_{nyckel}"
+
+            f1_del = ford[0].get("del", "") if ford else ""
+            f1_bel = float(ford[0].get("belopp", p.get("belopp", 0.0))) if ford else float(p.get("belopp", 0.0))
+            f2 = ford[1] if len(ford) > 1 else {"konto": konton[0], "del": "Bredband", "belopp": 0.0}
+
+            st.session_state.setdefault(e_bel_key, float(p.get("belopp", 0.0)))
+            st.session_state.setdefault(e_bel1_key, f1_bel)
+            st.session_state.setdefault(e_bel2_key, float(f2.get("belopp", 0.0)))
+
+            ny_bel = e5.number_input(
+                "Slutsumma",
+                min_value=0.0,
+                step=0.01,
+                key=e_bel_key,
+                on_change=justera_belopp1_fran_total,
+                args=(e_bel_key, e_has2_key, e_bel1_key, e_bel2_key),
+            )
             konto_val = ford[0]["konto"] if ford else konton[0]
             konto_options = konton if konto_val in konton else [konto_val] + konton
             ny_kon = e6.selectbox("Konto 1", konto_options, index=konto_options.index(konto_val), key=f"e_kon_{nyckel}")
             ny_bg = e7.text_input("BG", value=p.get("bankgiro", ""), key=f"e_bg_{nyckel}")
             ny_ocr = e8.text_input("OCR", value=p.get("ocr", ""), key=f"e_ocr_{nyckel}")
 
-            f1_del = ford[0].get("del", "") if ford else ""
-            f1_bel = float(ford[0].get("belopp", ny_bel)) if ford else float(ny_bel)
-            f2 = ford[1] if len(ford) > 1 else {"konto": konton[0], "del": "Bredband", "belopp": 0.0}
-
             d1, d2, d3, d4, d5, d6 = st.columns([1.2, 1.0, 1.2, 1.2, 1.0, 1.2])
             ny_del1 = d1.text_input("Del 1", value=f1_del, key=f"e_del1_{nyckel}")
-            ny_bel1 = d2.number_input("Belopp 1", min_value=0.0, step=1.0, value=f1_bel, key=f"e_bel1_{nyckel}")
-            har_del2 = d3.checkbox("Fördela på konto 2", value=len(ford) > 1, key=f"e_has2_{nyckel}")
+            ny_bel1 = d2.number_input("Belopp 1", min_value=0.0, step=0.01, key=e_bel1_key)
+            har_del2 = d3.checkbox("Fördela på konto 2", value=len(ford) > 1, key=e_has2_key)
             if har_del2:
                 k2_val = f2.get("konto", konton[0])
                 k2_opts = konton if k2_val in konton else [k2_val] + konton
                 ny_kon2 = d4.selectbox("Konto 2", k2_opts, index=k2_opts.index(k2_val), key=f"e_kon2_{nyckel}")
                 ny_del2 = d5.text_input("Del 2", value=f2.get("del", ""), key=f"e_del2_{nyckel}")
-                ny_bel2 = d6.number_input("Belopp 2", min_value=0.0, step=1.0, value=float(f2.get("belopp", 0.0)), key=f"e_bel2_{nyckel}")
+                ny_bel2 = d6.number_input(
+                    "Belopp 2",
+                    min_value=0.0,
+                    step=0.01,
+                    key=e_bel2_key,
+                    on_change=justera_belopp1_fran_belopp2,
+                    args=(e_bel_key, e_bel1_key, e_bel2_key),
+                )
             else:
                 ny_kon2, ny_del2, ny_bel2 = ny_kon, "", 0.0
 
@@ -442,13 +480,29 @@ with tab_lagg_in:
             avs_auto, datum_auto, belopp_auto, bg_auto, ocr_auto = tolka_faktura(f)
             konto_auto = foresla_konto(avs_auto, KONTON)
 
+            bel_key = f"bel_{f.name}_{i}"
+            split_key = f"split_{f.name}_{i}"
+            bel1_key = f"bel1_{f.name}_{i}"
+            bel2_key = f"bel2_{f.name}_{i}"
+
+            st.session_state.setdefault(bel_key, float(belopp_auto))
+            st.session_state.setdefault(bel1_key, float(belopp_auto))
+            st.session_state.setdefault(bel2_key, 0.0)
+
             c1, c2, c3, c4, c5, c6, c7 = st.columns([1.8, 1.1, 1.0, 1.3, 1.0, 1.2, 0.8])
             with c1:
                 avs = st.text_input("Avsändare", value=avs_auto, key=f"avs_{f.name}_{i}")
             with c2:
                 forfall = st.date_input("Förfallodatum", value=datum_auto, key=f"dat_{f.name}_{i}")
             with c3:
-                slutsumma = st.number_input("Slutsumma (kr)", min_value=0.0, step=1.0, value=float(belopp_auto), key=f"bel_{f.name}_{i}")
+                slutsumma = st.number_input(
+                    "Slutsumma (kr)",
+                    min_value=0.0,
+                    step=0.01,
+                    key=bel_key,
+                    on_change=justera_belopp1_fran_total,
+                    args=(bel_key, split_key, bel1_key, bel2_key),
+                )
             with c4:
                 konto_idx = KONTON.index(konto_auto) if konto_auto in KONTON else 0
                 konto1 = st.selectbox("Konto 1", KONTON, index=konto_idx, key=f"kon_{f.name}_{i}")
@@ -460,21 +514,33 @@ with tab_lagg_in:
                 st.markdown("<div style='height: 28px;'></div>", unsafe_allow_html=True)
                 spara_klick = st.button("Spara", key=f"save_{f.name}_{i}", use_container_width=True)
 
-            dela_upp = st.checkbox("Fördela slutsumman på flera konton (samma faktura)", key=f"split_{f.name}_{i}")
+            dela_upp = st.checkbox(
+                "Fördela slutsumman på flera konton (samma faktura)",
+                key=split_key,
+                on_change=justera_belopp1_fran_total,
+                args=(bel_key, split_key, bel1_key, bel2_key),
+            )
             del1_text, belopp1, konto2, del2_text, belopp2 = "Elnät", float(slutsumma), KONTON[0], "Bredband", 0.0
             if dela_upp:
                 s1, s2, s3, s4, s5 = st.columns([1.2, 1.0, 1.3, 1.2, 1.0])
                 with s1:
                     del1_text = st.text_input("Post 1", value="Elnät", key=f"del1_{f.name}_{i}")
                 with s2:
-                    belopp1 = st.number_input("Belopp 1 (kr)", min_value=0.0, step=1.0, value=float(slutsumma), key=f"bel1_{f.name}_{i}")
+                    belopp1 = st.number_input("Belopp 1 (kr)", min_value=0.0, step=0.01, key=bel1_key)
                 with s3:
                     k2_idx = (konto_idx + 1) % len(KONTON) if len(KONTON) > 1 else 0
                     konto2 = st.selectbox("Konto 2", KONTON, index=k2_idx, key=f"kon2_{f.name}_{i}")
                 with s4:
                     del2_text = st.text_input("Post 2", value="Bredband", key=f"del2_{f.name}_{i}")
                 with s5:
-                    belopp2 = st.number_input("Belopp 2 (kr)", min_value=0.0, step=1.0, value=0.0, key=f"bel2_{f.name}_{i}")
+                    belopp2 = st.number_input(
+                        "Belopp 2 (kr)",
+                        min_value=0.0,
+                        step=0.01,
+                        key=bel2_key,
+                        on_change=justera_belopp1_fran_belopp2,
+                        args=(bel_key, bel1_key, bel2_key),
+                    )
 
             if spara_klick:
                 poster = las_fakturor()
@@ -504,7 +570,7 @@ with tab_lagg_in:
     with m2:
         man_forfall = st.date_input("Förfallodatum", value=idag, key="man_dat")
     with m3:
-        man_belopp = st.number_input("Slutsumma (kr)", min_value=0.0, step=1.0, value=0.0, key="man_bel")
+        man_belopp = st.number_input("Slutsumma (kr)", min_value=0.0, step=0.01, value=0.0, key="man_bel")
     with m4:
         man_konto = st.selectbox("Konto", KONTON, key="man_kon")
     with m5:
