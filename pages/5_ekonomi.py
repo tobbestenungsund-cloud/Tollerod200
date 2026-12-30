@@ -48,8 +48,8 @@ st.markdown(
     }
     .faktura-rad p { margin: 0 !important; font-size: 0.92rem; }
 
-    /* Grön ruta runt år, månad och filter på alla flikar */
-    [data-testid="stVerticalBlock"]:has(.period-marker) {
+    /* Grön ruta runt år- och månadsväljare (inte inuti själva fälten) */
+    [data-testid="stVerticalBlock"]:has(> div .period-marker) {
         background-color: #e6f4ea;
         border: 1.5px solid #6fbf73;
         border-radius: 8px;
@@ -85,6 +85,7 @@ st.link_button("Öppna fakturamappen i Google Drive", DRIVE_URL, use_container_w
 
 DATA_PATH = Path("data/fakturor.json")
 KONTON_PATH = Path("data/konton.json")
+LIKVIDER_PATH = Path("data/likvider.json")
 STANDARD_KONTON = ["Gemensamt konto", "Hushållskonto", "Sparkonto", "Kort / Autogiro"]
 
 MANADER = [
@@ -112,6 +113,20 @@ def las_konton():
 def spara_konton(konton):
     KONTON_PATH.parent.mkdir(parents=True, exist_ok=True)
     KONTON_PATH.write_text(json.dumps(konton, ensure_ascii=False, indent=2), encoding="utf-8")
+
+
+def las_likvider():
+    if not LIKVIDER_PATH.exists():
+        return {}
+    try:
+        return json.loads(LIKVIDER_PATH.read_text(encoding="utf-8"))
+    except Exception:
+        return {}
+
+
+def spara_likvider(data):
+    LIKVIDER_PATH.parent.mkdir(parents=True, exist_ok=True)
+    LIKVIDER_PATH.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
 
 
 def foresla_konto(avs_text, konton):
@@ -315,11 +330,12 @@ poster_alla = las_fakturor()
 ar_lista = sorted({p["ar"] for p in poster_alla} | set(ar_val))
 
 st.divider()
-tab_lagg_in, tab_oversikt, tab_diagram, tab_hjul, tab_konton = st.tabs([
+tab_lagg_in, tab_oversikt, tab_diagram, tab_hjul, tab_likvider, tab_konton = st.tabs([
     "Lägg in faktura",
     "Översikt (År & Månad)",
     "Kontodiagram",
     "Kostnadshjul",
+    "Likvider",
     "Konton",
 ])
 
@@ -508,6 +524,61 @@ with tab_hjul:
         st.dataframe(agg.rename(columns={kol: h_grupp, "belopp": "Belopp (kr)"}), use_container_width=True, hide_index=True)
     else:
         st.write("Ingen data för vald period.")
+
+with tab_likvider:
+    likvider_data = las_likvider()
+    with st.container():
+        st.markdown('<div class="period-marker"></div>', unsafe_allow_html=True)
+        lik_ar = st.selectbox("År", ar_lista, index=ar_lista.index(idag.year), key="lik_ar")
+
+    ar_key = str(lik_ar)
+    ar_info = likvider_data.get(ar_key, {"ingaende": 0.0, "manader": {}})
+    manader_data = ar_info.get("manader", {})
+
+    ingaende = st.number_input(
+        f"Ingående belopp ({lik_ar}) kr",
+        step=100.0,
+        value=float(ar_info.get("ingaende", 0.0)),
+        key=f"lik_ing_{lik_ar}",
+    )
+
+    st.divider()
+    nya_manader = {}
+    for m_idx, m_namn in enumerate(MANADER, start=1):
+        m_key = str(m_idx)
+        m_sparad = manader_data.get(m_key, {"torbjorn": 0.0, "eva": 0.0})
+        st.markdown(f"**{m_namn}**")
+        t_val = st.number_input(
+            "Torbjörn satt in (kr)",
+            step=100.0,
+            value=float(m_sparad.get("torbjorn", 0.0)),
+            key=f"lik_t_{lik_ar}_{m_idx}",
+        )
+        e_val = st.number_input(
+            "Eva satt in (kr)",
+            step=100.0,
+            value=float(m_sparad.get("eva", 0.0)),
+            key=f"lik_e_{lik_ar}_{m_idx}",
+        )
+        nya_manader[m_key] = {"torbjorn": float(t_val), "eva": float(e_val)}
+
+    total_torbjorn = sum(v["torbjorn"] for v in nya_manader.values())
+    total_eva = sum(v["eva"] for v in nya_manader.values())
+    total_insatt = total_torbjorn + total_eva
+    utgifter_ar = sum(float(p.get("belopp", 0.0)) for p in las_fakturor() if p["ar"] == lik_ar)
+    kvar = ingaende + total_insatt - utgifter_ar
+
+    st.divider()
+    l1, l2, l3, l4 = st.columns(4)
+    l1.metric("Torbjörn (år)", f"{total_torbjorn:,.2f} kr".replace(",", " "))
+    l2.metric("Eva (år)", f"{total_eva:,.2f} kr".replace(",", " "))
+    l3.metric("Utgifter (år)", f"{utgifter_ar:,.2f} kr".replace(",", " "))
+    l4.metric("Kvar (inkl. ingående)", f"{kvar:,.2f} kr".replace(",", " "))
+
+    if st.button("Spara likvider", key=f"save_lik_{lik_ar}", use_container_width=True):
+        likvider_data[ar_key] = {"ingaende": float(ingaende), "manader": nya_manader}
+        spara_likvider(likvider_data)
+        st.success(f"Likvider sparade för {lik_ar}.")
 
 with tab_konton:
     ny1, ny2 = st.columns([3, 1])
