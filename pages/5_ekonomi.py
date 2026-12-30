@@ -370,39 +370,54 @@ with tab_lagg_in:
         for i, f in enumerate(uploaded_files):
             avs_auto, datum_auto, belopp_auto, bg_auto, ocr_auto = tolka_faktura(f)
             konto_auto = foresla_konto(avs_auto, KONTON)
+
             c1, c2, c3, c4, c5, c6, c7 = st.columns([1.8, 1.1, 1.0, 1.3, 1.0, 1.2, 0.8])
             with c1:
                 avs = st.text_input("Avsändare", value=avs_auto, key=f"avs_{f.name}_{i}")
             with c2:
                 forfall = st.date_input("Förfallodatum", value=datum_auto, key=f"dat_{f.name}_{i}")
             with c3:
-                belopp = st.number_input("Belopp (kr)", min_value=0.0, step=1.0, value=float(belopp_auto), key=f"bel_{f.name}_{i}")
+                belopp = st.number_input("Belopp 1 (kr)", min_value=0.0, step=1.0, value=float(belopp_auto), key=f"bel_{f.name}_{i}")
             with c4:
                 konto_idx = KONTON.index(konto_auto) if konto_auto in KONTON else 0
-                konto = st.selectbox("Konto", KONTON, index=konto_idx, key=f"kon_{f.name}_{i}")
+                konto = st.selectbox("Konto 1", KONTON, index=konto_idx, key=f"kon_{f.name}_{i}")
             with c5:
                 bankgiro = st.text_input("Bankgiro", value=bg_auto, key=f"bg_{f.name}_{i}")
             with c6:
                 ocr = st.text_input("OCR", value=ocr_auto, key=f"ocr_{f.name}_{i}")
             with c7:
                 st.markdown("<div style='height: 28px;'></div>", unsafe_allow_html=True)
-                if st.button("Spara", key=f"save_{f.name}_{i}", use_container_width=True):
-                    poster = las_fakturor()
-                    poster.append({
-                        "filnamn": f"{forfall.isoformat()}_{f.name}",
-                        "avs": avs.strip() or "Okänd",
-                        "forfallodatum": forfall.isoformat(),
-                        "ar": in_ar,
-                        "manad": in_manad,
-                        "belopp": float(belopp),
-                        "konto": konto,
-                        "bankgiro": bankgiro.strip(),
-                        "ocr": ocr.strip(),
-                        "betald": False,
-                    })
-                    spara_fakturor(poster)
-                    st.toast(f"Sparad i {in_manad_namn} {in_ar}")
-                    st.rerun()
+                spara_klick = st.button("Spara", key=f"save_{f.name}_{i}", use_container_width=True)
+
+            dela_upp = st.checkbox("Dela upp faktura på två konton", key=f"split_{f.name}_{i}")
+            belopp_2 = 0.0
+            konto_2 = KONTON[0]
+            if dela_upp:
+                s1, s2, _ = st.columns([1.0, 1.3, 3.8])
+                with s1:
+                    belopp_2 = st.number_input("Belopp 2 (kr)", min_value=0.0, step=1.0, value=0.0, key=f"bel2_{f.name}_{i}")
+                with s2:
+                    konto_2_idx = (konto_idx + 1) % len(KONTON) if len(KONTON) > 1 else 0
+                    konto_2 = st.selectbox("Konto 2", KONTON, index=konto_2_idx, key=f"kon2_{f.name}_{i}")
+
+            if spara_klick:
+                poster = las_fakturor()
+                bas_post = {
+                    "filnamn": f"{forfall.isoformat()}_{f.name}",
+                    "avs": avs.strip() or "Okänd",
+                    "forfallodatum": forfall.isoformat(),
+                    "ar": in_ar,
+                    "manad": in_manad,
+                    "bankgiro": bankgiro.strip(),
+                    "ocr": ocr.strip(),
+                    "betald": False,
+                }
+                poster.append({**bas_post, "belopp": float(belopp), "konto": konto})
+                if dela_upp and float(belopp_2) > 0:
+                    poster.append({**bas_post, "belopp": float(belopp_2), "konto": konto_2})
+                spara_fakturor(poster)
+                st.toast(f"Sparad i {in_manad_namn} {in_ar}")
+                st.rerun()
 
     m1, m2, m3, m4, m5, m6, m7 = st.columns([1.8, 1.1, 1.0, 1.3, 1.0, 1.2, 0.8])
     with m1:
