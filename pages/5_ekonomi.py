@@ -155,7 +155,8 @@ def las_fakturor():
     if not DATA_PATH.exists():
         return []
     try:
-        return json.loads(DATA_PATH.read_text(encoding="utf-8"))
+        data = json.loads(DATA_PATH.read_text(encoding="utf-8"))
+        return data if isinstance(data, list) else []
     except Exception:
         return []
 
@@ -163,6 +164,54 @@ def las_fakturor():
 def spara_fakturor(poster):
     DATA_PATH.parent.mkdir(parents=True, exist_ok=True)
     DATA_PATH.write_text(json.dumps(poster, ensure_ascii=False, indent=2), encoding="utf-8")
+
+
+def normalisera_fordelning(post):
+    ford = post.get("fordelning")
+    if isinstance(ford, list) and ford:
+        ren = []
+        for rad in ford:
+            konto = str(rad.get("konto") or post.get("konto") or "Gemensamt konto").strip()
+            del_text = str(rad.get("del") or "").strip()
+            bel = float(rad.get("belopp", 0.0) or 0.0)
+            ren.append({"konto": konto, "del": del_text, "belopp": bel})
+        return ren
+    return [{
+        "konto": str(post.get("konto") or "Gemensamt konto"),
+        "del": "",
+        "belopp": float(post.get("belopp", 0.0) or 0.0),
+    }]
+
+
+def konto_sammanfattning(post):
+    ford = normalisera_fordelning(post)
+    if len(ford) <= 1:
+        return ford[0]["konto"]
+    delar = []
+    for rad in ford:
+        etikett = f"{rad['konto']} ({rad['del']})" if rad.get("del") else rad["konto"]
+        delar.append(f"{etikett}: {rad['belopp']:,.2f}".replace(",", " "))
+    return " | ".join(delar)
+
+
+def rader_for_diagram(poster, ar_val, konto_filter=None, manad_val=None):
+    rader = []
+    for p in poster:
+        if p.get("ar") != ar_val:
+            continue
+        if manad_val is not None and p.get("manad") != manad_val:
+            continue
+        ford = normalisera_fordelning(p)
+        for rad in ford:
+            if konto_filter and konto_filter != "Alla konton" and rad["konto"] != konto_filter:
+                continue
+            rader.append({
+                "manad": p.get("manad"),
+                "avs": p.get("avs", "Okänd"),
+                "konto": rad["konto"],
+                "belopp": float(rad["belopp"]),
+            })
+    return rader
 
 
 def extrahera_sidor_pdf(data_bytes):
@@ -260,14 +309,15 @@ def visa_fakturor_lista(poster, ar_val, manad_val, ar_lista, konton, scope):
         nyckel = f"{scope}_{real_idx}"
         ar_betald = bool(p.get("betald", False))
         klass = "faktura-rad rad-betald" if ar_betald else "faktura-rad rad-obetald"
+        ford = normalisera_fordelning(p)
 
         st.markdown(f"<div class='{klass}'>", unsafe_allow_html=True)
-        col_a, col_b, col_c, col_d, col_e, col_f, col_g, col_h = st.columns([2.6, 1.2, 1.1, 1.1, 1.2, 0.75, 0.65, 0.75])
+        col_a, col_b, col_c, col_d, col_e, col_f, col_g, col_h = st.columns([2.4, 1.0, 1.0, 1.0, 1.8, 0.75, 0.65, 0.75])
         col_a.write(f"**{p['avs']}** — {p['filnamn']}")
         col_b.write(f"{p['forfallodatum']}")
-        col_c.write(f"{float(p.get('belopp', 0.0)):,.2f} kr".replace(",", " "))
+        col_c.write(f"**{float(p.get('belopp', 0.0)):,.2f} kr**".replace(",", " "))
         col_d.write(f"BG: {p.get('bankgiro') or '-'}")
-        col_e.write(p.get("konto", "Gemensamt konto"))
+        col_e.write(konto_sammanfattning(p))
         betald = col_f.checkbox("Betald", value=ar_betald, key=f"bet_{nyckel}_{ar_val}_{manad_val}")
         if col_g.button("Ändra", key=f"edit_{nyckel}_{ar_val}_{manad_val}", use_container_width=True):
             st.session_state.redigera_nyckel = None if st.session_state.redigera_nyckel == real_idx else real_idx
@@ -302,15 +352,35 @@ def visa_fakturor_lista(poster, ar_val, manad_val, ar_lista, konton, scope):
             ny_ar = e2.selectbox("År", ar_lista, index=ar_lista.index(p["ar"]) if p["ar"] in ar_lista else 0, key=f"e_ar_{nyckel}")
             ny_man = e3.selectbox("Månad", MANADER, index=p["manad"] - 1, key=f"e_man_{nyckel}")
             ny_dat = e4.date_input("Förfall", value=date.fromisoformat(p["forfallodatum"]), key=f"e_dat_{nyckel}")
-            ny_bel = e5.number_input("Belopp", min_value=0.0, step=1.0, value=float(p.get("belopp", 0.0)), key=f"e_bel_{nyckel}")
-            konto_val = p.get("konto", konton[0])
+            ny_bel = e5.number_input("Slutsumma", min_value=0.0, step=1.0, value=float(p.get("belopp", 0.0)), key=f"e_bel_{nyckel}")
+            konto_val = ford[0]["konto"] if ford else konton[0]
             konto_options = konton if konto_val in konton else [konto_val] + konton
-            ny_kon = e6.selectbox("Konto", konto_options, index=konto_options.index(konto_val), key=f"e_kon_{nyckel}")
+            ny_kon = e6.selectbox("Konto 1", konto_options, index=konto_options.index(konto_val), key=f"e_kon_{nyckel}")
             ny_bg = e7.text_input("BG", value=p.get("bankgiro", ""), key=f"e_bg_{nyckel}")
             ny_ocr = e8.text_input("OCR", value=p.get("ocr", ""), key=f"e_ocr_{nyckel}")
 
+            f1_del = ford[0].get("del", "") if ford else ""
+            f1_bel = float(ford[0].get("belopp", ny_bel)) if ford else float(ny_bel)
+            f2 = ford[1] if len(ford) > 1 else {"konto": konton[0], "del": "Bredband", "belopp": 0.0}
+
+            d1, d2, d3, d4, d5, d6 = st.columns([1.2, 1.0, 1.2, 1.2, 1.0, 1.2])
+            ny_del1 = d1.text_input("Del 1", value=f1_del, key=f"e_del1_{nyckel}")
+            ny_bel1 = d2.number_input("Belopp 1", min_value=0.0, step=1.0, value=f1_bel, key=f"e_bel1_{nyckel}")
+            har_del2 = d3.checkbox("Fördela på konto 2", value=len(ford) > 1, key=f"e_has2_{nyckel}")
+            if har_del2:
+                k2_val = f2.get("konto", konton[0])
+                k2_opts = konton if k2_val in konton else [k2_val] + konton
+                ny_kon2 = d4.selectbox("Konto 2", k2_opts, index=k2_opts.index(k2_val), key=f"e_kon2_{nyckel}")
+                ny_del2 = d5.text_input("Del 2", value=f2.get("del", ""), key=f"e_del2_{nyckel}")
+                ny_bel2 = d6.number_input("Belopp 2", min_value=0.0, step=1.0, value=float(f2.get("belopp", 0.0)), key=f"e_bel2_{nyckel}")
+            else:
+                ny_kon2, ny_del2, ny_bel2 = ny_kon, "", 0.0
+
             s1, s2 = st.columns([1, 1])
             if s1.button("Spara ändring", key=f"save_edit_{nyckel}", use_container_width=True):
+                ny_ford = [{"konto": ny_kon, "del": ny_del1.strip(), "belopp": float(ny_bel1)}]
+                if har_del2 and float(ny_bel2) > 0:
+                    ny_ford.append({"konto": ny_kon2, "del": ny_del2.strip(), "belopp": float(ny_bel2)})
                 poster[real_idx].update({
                     "avs": ny_avs.strip() or "Okänd",
                     "ar": ny_ar,
@@ -318,6 +388,7 @@ def visa_fakturor_lista(poster, ar_val, manad_val, ar_lista, konton, scope):
                     "forfallodatum": ny_dat.isoformat(),
                     "belopp": float(ny_bel),
                     "konto": ny_kon,
+                    "fordelning": ny_ford,
                     "bankgiro": ny_bg.strip(),
                     "ocr": ny_ocr.strip(),
                 })
@@ -377,10 +448,10 @@ with tab_lagg_in:
             with c2:
                 forfall = st.date_input("Förfallodatum", value=datum_auto, key=f"dat_{f.name}_{i}")
             with c3:
-                belopp = st.number_input("Belopp 1 (kr)", min_value=0.0, step=1.0, value=float(belopp_auto), key=f"bel_{f.name}_{i}")
+                slutsumma = st.number_input("Slutsumma (kr)", min_value=0.0, step=1.0, value=float(belopp_auto), key=f"bel_{f.name}_{i}")
             with c4:
                 konto_idx = KONTON.index(konto_auto) if konto_auto in KONTON else 0
-                konto = st.selectbox("Konto 1", KONTON, index=konto_idx, key=f"kon_{f.name}_{i}")
+                konto1 = st.selectbox("Konto 1", KONTON, index=konto_idx, key=f"kon_{f.name}_{i}")
             with c5:
                 bankgiro = st.text_input("Bankgiro", value=bg_auto, key=f"bg_{f.name}_{i}")
             with c6:
@@ -389,32 +460,40 @@ with tab_lagg_in:
                 st.markdown("<div style='height: 28px;'></div>", unsafe_allow_html=True)
                 spara_klick = st.button("Spara", key=f"save_{f.name}_{i}", use_container_width=True)
 
-            dela_upp = st.checkbox("Dela upp faktura på två konton", key=f"split_{f.name}_{i}")
-            belopp_2 = 0.0
-            konto_2 = KONTON[0]
+            dela_upp = st.checkbox("Fördela slutsumman på flera konton (samma faktura)", key=f"split_{f.name}_{i}")
+            del1_text, belopp1, konto2, del2_text, belopp2 = "Elnät", float(slutsumma), KONTON[0], "Bredband", 0.0
             if dela_upp:
-                s1, s2, _ = st.columns([1.0, 1.3, 3.8])
+                s1, s2, s3, s4, s5 = st.columns([1.2, 1.0, 1.3, 1.2, 1.0])
                 with s1:
-                    belopp_2 = st.number_input("Belopp 2 (kr)", min_value=0.0, step=1.0, value=0.0, key=f"bel2_{f.name}_{i}")
+                    del1_text = st.text_input("Post 1", value="Elnät", key=f"del1_{f.name}_{i}")
                 with s2:
-                    konto_2_idx = (konto_idx + 1) % len(KONTON) if len(KONTON) > 1 else 0
-                    konto_2 = st.selectbox("Konto 2", KONTON, index=konto_2_idx, key=f"kon2_{f.name}_{i}")
+                    belopp1 = st.number_input("Belopp 1 (kr)", min_value=0.0, step=1.0, value=float(slutsumma), key=f"bel1_{f.name}_{i}")
+                with s3:
+                    k2_idx = (konto_idx + 1) % len(KONTON) if len(KONTON) > 1 else 0
+                    konto2 = st.selectbox("Konto 2", KONTON, index=k2_idx, key=f"kon2_{f.name}_{i}")
+                with s4:
+                    del2_text = st.text_input("Post 2", value="Bredband", key=f"del2_{f.name}_{i}")
+                with s5:
+                    belopp2 = st.number_input("Belopp 2 (kr)", min_value=0.0, step=1.0, value=0.0, key=f"bel2_{f.name}_{i}")
 
             if spara_klick:
                 poster = las_fakturor()
-                bas_post = {
+                fordelning = [{"konto": konto1, "del": del1_text.strip(), "belopp": float(belopp1 if dela_upp else slutsumma)}]
+                if dela_upp and float(belopp2) > 0:
+                    fordelning.append({"konto": konto2, "del": del2_text.strip(), "belopp": float(belopp2)})
+                poster.append({
                     "filnamn": f"{forfall.isoformat()}_{f.name}",
                     "avs": avs.strip() or "Okänd",
                     "forfallodatum": forfall.isoformat(),
                     "ar": in_ar,
                     "manad": in_manad,
+                    "belopp": float(slutsumma),
+                    "konto": konto1,
+                    "fordelning": fordelning,
                     "bankgiro": bankgiro.strip(),
                     "ocr": ocr.strip(),
                     "betald": False,
-                }
-                poster.append({**bas_post, "belopp": float(belopp), "konto": konto})
-                if dela_upp and float(belopp_2) > 0:
-                    poster.append({**bas_post, "belopp": float(belopp_2), "konto": konto_2})
+                })
                 spara_fakturor(poster)
                 st.toast(f"Sparad i {in_manad_namn} {in_ar}")
                 st.rerun()
@@ -425,7 +504,7 @@ with tab_lagg_in:
     with m2:
         man_forfall = st.date_input("Förfallodatum", value=idag, key="man_dat")
     with m3:
-        man_belopp = st.number_input("Belopp (kr)", min_value=0.0, step=1.0, value=0.0, key="man_bel")
+        man_belopp = st.number_input("Slutsumma (kr)", min_value=0.0, step=1.0, value=0.0, key="man_bel")
     with m4:
         man_konto = st.selectbox("Konto", KONTON, key="man_kon")
     with m5:
@@ -444,6 +523,7 @@ with tab_lagg_in:
                 "manad": in_manad,
                 "belopp": float(man_belopp),
                 "konto": man_konto,
+                "fordelning": [{"konto": man_konto, "del": "", "belopp": float(man_belopp)}],
                 "bankgiro": man_bg.strip(),
                 "ocr": man_ocr.strip(),
                 "betald": False,
@@ -498,11 +578,7 @@ with tab_diagram:
     else:
         vald_m = None
 
-    filtrerade = [p for p in poster if p["ar"] == diag_ar]
-    if diag_konto != "Alla konton":
-        filtrerade = [p for p in filtrerade if p.get("konto") == diag_konto]
-    if vald_m is not None:
-        filtrerade = [p for p in filtrerade if p["manad"] == vald_m]
+    filtrerade = rader_for_diagram(poster, diag_ar, konto_filter=diag_konto, manad_val=vald_m)
 
     if filtrerade:
         df = pd.DataFrame(filtrerade)
@@ -530,10 +606,8 @@ with tab_hjul:
         ["h_ar", "h_man", "h_grupp"],
     )
 
-    filtrerade = [p for p in poster if p["ar"] == h_ar]
-    if h_man_val != "Hela året":
-        m_nr = MANADER.index(h_man_val) + 1
-        filtrerade = [p for p in filtrerade if p["manad"] == m_nr]
+    m_nr = MANADER.index(h_man_val) + 1 if h_man_val != "Hela året" else None
+    filtrerade = rader_for_diagram(poster, h_ar, konto_filter=None, manad_val=m_nr)
 
     if filtrerade:
         df_h = pd.DataFrame(filtrerade)
