@@ -52,6 +52,17 @@ def visa_meny():
         .st-key-meny_ekonomi button:hover {
             background-color: #bbf7d0 !important;
         }
+
+        /* Mat - Röd/Korall */
+        .st-key-meny_mat button {
+            background-color: #fee2e2 !important;
+            border: 1.5px solid #ef4444 !important;
+            color: #7f1d1d !important;
+            font-weight: 600 !important;
+        }
+        .st-key-meny_mat button:hover {
+            background-color: #fecaca !important;
+        }
         </style>
         """,
         unsafe_allow_html=True,
@@ -81,6 +92,12 @@ def visa_meny():
                 st.switch_page("pages/5_ekonomi.py")
             else:
                 st.error("Filen pages/5_ekonomi.py hittades inte i mappen pages/.")
+
+        if st.button("Mat", key="meny_mat", use_container_width=True):
+            if os.path.exists("pages/10_Mat.py"):
+                st.switch_page("pages/10_Mat.py")
+            else:
+                st.error("Filen pages/10_Mat.py hittades inte i mappen pages/.")
 
         st.divider()
 
