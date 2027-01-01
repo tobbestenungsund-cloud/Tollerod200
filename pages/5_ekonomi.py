@@ -1,3 +1,4 @@
+import importlib.util
 import io
 import json
 import re
@@ -7,6 +8,11 @@ import pandas as pd
 import streamlit as st
 
 st.set_page_config(page_title="Ekonomi – Eva o Torbjörn", layout="wide")
+
+# Ladda gemensam meny från pages/0_meny.py
+spec = importlib.util.spec_from_file_location("meny", "pages/0_meny.py")
+meny_modul = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(meny_modul)
 
 if "app_password" in st.secrets:
     st.session_state.setdefault("authenticated", False)
@@ -59,20 +65,7 @@ st.markdown(
     unsafe_allow_html=True,
 )
 
-with st.sidebar:
-    st.markdown("## Eva o Torbjörn")
-    if st.button("Startsida", use_container_width=True):
-        st.switch_page("app.py")
-    if st.button("El – Överblick", use_container_width=True):
-        st.switch_page("pages/1_el.py")
-    if st.button("Brytare", use_container_width=True):
-        st.switch_page("pages/1_1brytare.py")
-    if st.button("Sammanställning", use_container_width=True):
-        st.switch_page("pages/1_2samman.py")
-    if st.button("Länkar", use_container_width=True):
-        st.switch_page("pages/2_lankar.py")
-    if st.button("Ekonomi", use_container_width=True):
-        st.switch_page("pages/5_ekonomi.py")
+meny_modul.visa_meny()
 
 st.title("Ekonomi & Räkningar")
 
@@ -807,12 +800,12 @@ with tab_konton:
 
         if st.session_state.bekrafta_ta_bort == k:
             b1, b2, b3 = st.columns([3, 1, 1])
-            b1.warning(f"Är du säker på att du vill ta bort **{k}**?")
-            if b2.button("Ja, ta bort", key=f"ja_del_{i}", use_container_width=True):
+            b1.warning(f"Ta bort kontot **{k}**?")
+            if b2.button("Ja", key=f"ja_konto_{i}", use_container_width=True):
                 KONTON.remove(k)
                 spara_konton(KONTON)
                 st.session_state.bekrafta_ta_bort = None
                 st.rerun()
-            if b3.button("Avbryt", key=f"nej_del_{i}", use_container_width=True):
+            if b3.button("Nej", key=f"nej_konto_{i}", use_container_width=True):
                 st.session_state.bekrafta_ta_bort = None
                 st.rerun()
