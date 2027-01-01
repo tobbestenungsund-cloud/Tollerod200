@@ -17,8 +17,11 @@ st.markdown(
     unsafe_allow_html=True,
 )
 
-# Lösenordsskydd via st.secrets
-if "app_password" in st.secrets:
+# Nyckellås via query_params + st.secrets (för plattan utan utloggning)
+nyckel_i_url = st.query_params.get("nyckel", "")
+har_nyckel = "tablet_key" in st.secrets and nyckel_i_url == st.secrets["tablet_key"]
+
+if not har_nyckel and "app_password" in st.secrets:
     if "authenticated" not in st.session_state:
         st.session_state.authenticated = False
 
@@ -109,7 +112,7 @@ with st.sidebar:
 
     st.divider()
 
-    if "app_password" in st.secrets:
+    if "app_password" in st.secrets and not har_nyckel:
         if st.button("Logga ut", use_container_width=True):
             st.session_state.authenticated = False
             st.rerun()
