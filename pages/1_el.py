@@ -1,3 +1,4 @@
+import importlib.util
 import math
 from datetime import datetime
 from zoneinfo import ZoneInfo
@@ -9,14 +10,10 @@ import streamlit as st
 
 st.set_page_config(page_title="El – Eva o Torbjörn", layout="wide")
 
-st.markdown(
-    """
-    <style>
-    [data-testid="stSidebarNav"] { display: none; }
-    </style>
-    """,
-    unsafe_allow_html=True,
-)
+# Ladda gemensam meny från pages/0_meny.py
+spec = importlib.util.spec_from_file_location("meny", "pages/0_meny.py")
+meny_modul = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(meny_modul)
 
 if "app_password" in st.secrets:
     st.session_state.setdefault("authenticated", False)
@@ -32,18 +29,7 @@ if "app_password" in st.secrets:
                 st.error("Fel lösenord.")
         st.stop()
 
-with st.sidebar:
-    st.markdown("## Eva o Torbjörn")
-    if st.button("Startsida", use_container_width=True):
-        st.switch_page("app.py")
-    if st.button("El – Överblick", use_container_width=True):
-        st.switch_page("pages/1_el.py")
-    if st.button("Brytare", use_container_width=True):
-        st.switch_page("pages/1_1brytare.py")
-    if st.button("Sammanställning", use_container_width=True):
-        st.switch_page("pages/1_2samman.py")
-    if st.button("Länkar", use_container_width=True):
-        st.switch_page("pages/2_lankar.py")
+meny_modul.visa_meny()
 
 
 def _punkt_pa_cirkel(cx: float, cy: float, r: float, vinkel_deg: float):
