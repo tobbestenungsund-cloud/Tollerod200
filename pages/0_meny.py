@@ -26,6 +26,13 @@ def visa_meny():
         if st.button("El", use_container_width=True):
             st.switch_page("pages/1_el.py")
 
+        col_tom, col_under = st.columns([0.16, 0.84])
+        with col_under:
+            if st.button("Brytare", use_container_width=True):
+                st.switch_page("pages/1_1brytare.py")
+            if st.button("Sammanställning", use_container_width=True):
+                st.switch_page("pages/1_2samman.py")
+
         if st.button("Länkar", use_container_width=True):
             st.switch_page("pages/2_lankar.py")
 
