@@ -1,3 +1,4 @@
+import importlib.util
 import os
 import streamlit as st
 
@@ -7,15 +8,10 @@ st.set_page_config(
     initial_sidebar_state="expanded",
 )
 
-# Dölj den automatiska sidomenyn (app, el, lankar, ekonomi)
-st.markdown(
-    """
-    <style>
-    [data-testid="stSidebarNav"] { display: none; }
-    </style>
-    """,
-    unsafe_allow_html=True,
-)
+# Ladda menyfunktionen från pages/0_meny.py
+spec = importlib.util.spec_from_file_location("meny", "pages/0_meny.py")
+meny_modul = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(meny_modul)
 
 # Nyckellås via query_params + st.secrets (för plattan utan utloggning)
 nyckel_i_url = st.query_params.get("nyckel", "")
@@ -93,26 +89,5 @@ with mitt_kol:
     else:
         st.info("Startbilden hittades inte ännu.")
 
-# Meny till vänster (sidomeny)
-with st.sidebar:
-    st.markdown("## Eva o Torbjörn")
-    st.markdown("### Meny")
-
-    if st.button("El", use_container_width=True):
-        st.switch_page("pages/1_el.py")
-
-    if st.button("Länkar", use_container_width=True):
-        st.switch_page("pages/2_lankar.py")
-
-    if st.button("Ekonomi", use_container_width=True):
-        if os.path.exists("pages/5_ekonomi.py"):
-            st.switch_page("pages/5_ekonomi.py")
-        else:
-            st.error("Filen pages/5_ekonomi.py hittades inte i mappen pages/.")
-
-    st.divider()
-
-    if "app_password" in st.secrets and not har_nyckel:
-        if st.button("Logga ut", use_container_width=True):
-            st.session_state.authenticated = False
-            st.rerun()
+# Visa den gemensamma menyn
+meny_modul.visa_meny()
