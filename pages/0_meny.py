@@ -41,4 +41,3 @@ def visa_meny():
             if st.button("Logga ut", use_container_width=True):
                 st.session_state.authenticated = False
                 st.rerun()
-
