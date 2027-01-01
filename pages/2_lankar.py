@@ -1,6 +1,12 @@
+import importlib.util
 import streamlit as st
 
 st.set_page_config(page_title="Länkar – Eva o Torbjörn", layout="wide")
+
+# Ladda gemensam meny från pages/0_meny.py
+spec = importlib.util.spec_from_file_location("meny", "pages/0_meny.py")
+meny_modul = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(meny_modul)
 
 if "app_user" in st.secrets and "app_password" in st.secrets:
     st.session_state.setdefault("authenticated", False)
@@ -17,6 +23,8 @@ if "app_user" in st.secrets and "app_password" in st.secrets:
             else:
                 st.error("Fel användarnamn eller lösenord.")
         st.stop()
+
+meny_modul.visa_meny()
 
 st.caption("Eva o Torbjörn")
 st.title("Länkar")
