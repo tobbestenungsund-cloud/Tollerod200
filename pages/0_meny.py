@@ -3,11 +3,55 @@ import streamlit as st
 
 
 def visa_meny():
-    # Dölj den automatiska sidomenyn
+    # Dölj den automatiska sidomenyn och lägg in färger på huvudrubrikerna
     st.markdown(
         """
         <style>
         [data-testid="stSidebarNav"] { display: none; }
+
+        /* Start - Blå */
+        .st-key-meny_start button {
+            background-color: #dbeafe !important;
+            border: 1.5px solid #3b82f6 !important;
+            color: #1e3a8a !important;
+            font-weight: 600 !important;
+        }
+        .st-key-meny_start button:hover {
+            background-color: #bfdbfe !important;
+        }
+
+        /* El (rullmeny) - Gul/Orange */
+        .st-key-meny_el [data-testid="stExpander"] {
+            background-color: #fef3c7 !important;
+            border: 1.5px solid #f59e0b !important;
+            border-radius: 8px !important;
+        }
+        .st-key-meny_el summary p {
+            color: #92400e !important;
+            font-weight: 600 !important;
+        }
+
+        /* Länkar - Lila */
+        .st-key-meny_lankar button {
+            background-color: #f3e8ff !important;
+            border: 1.5px solid #a855f7 !important;
+            color: #581c87 !important;
+            font-weight: 600 !important;
+        }
+        .st-key-meny_lankar button:hover {
+            background-color: #e9d5ff !important;
+        }
+
+        /* Ekonomi - Grön */
+        .st-key-meny_ekonomi button {
+            background-color: #dcfce7 !important;
+            border: 1.5px solid #22c55e !important;
+            color: #14532d !important;
+            font-weight: 600 !important;
+        }
+        .st-key-meny_ekonomi button:hover {
+            background-color: #bbf7d0 !important;
+        }
         </style>
         """,
         unsafe_allow_html=True,
@@ -20,18 +64,19 @@ def visa_meny():
         st.markdown("## Eva o Torbjörn")
         st.markdown("### Meny")
 
-        if st.button("Start", use_container_width=True):
+        if st.button("Start", key="meny_start", use_container_width=True):
             st.switch_page("app.py")
 
-        with st.expander("El", expanded=False):
-            st.page_link("pages/1_el.py", label="Överblick")
-            st.page_link("pages/1_1brytare.py", label="Brytare")
-            st.page_link("pages/1_2samman.py", label="Sammanställning")
+        with st.container(key="meny_el"):
+            with st.expander("El", expanded=False):
+                st.page_link("pages/1_el.py", label="Överblick")
+                st.page_link("pages/1_1brytare.py", label="Brytare")
+                st.page_link("pages/1_2samman.py", label="Sammanställning")
 
-        if st.button("Länkar", use_container_width=True):
+        if st.button("Länkar", key="meny_lankar", use_container_width=True):
             st.switch_page("pages/2_lankar.py")
 
-        if st.button("Ekonomi", use_container_width=True):
+        if st.button("Ekonomi", key="meny_ekonomi", use_container_width=True):
             if os.path.exists("pages/5_ekonomi.py"):
                 st.switch_page("pages/5_ekonomi.py")
             else:
