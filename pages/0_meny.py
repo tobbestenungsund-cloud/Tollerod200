@@ -24,12 +24,9 @@ def visa_meny():
             st.switch_page("app.py")
 
         with st.expander("El", expanded=False):
-            if st.button("Överblick", use_container_width=True):
-                st.switch_page("pages/1_el.py")
-            if st.button("Brytare", use_container_width=True):
-                st.switch_page("pages/1_1brytare.py")
-            if st.button("Sammanställning", use_container_width=True):
-                st.switch_page("pages/1_2samman.py")
+            st.page_link("pages/1_el.py", label="Överblick")
+            st.page_link("pages/1_1brytare.py", label="Brytare")
+            st.page_link("pages/1_2samman.py", label="Sammanställning")
 
         if st.button("Länkar", use_container_width=True):
             st.switch_page("pages/2_lankar.py")
